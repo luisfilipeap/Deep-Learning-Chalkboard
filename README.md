@@ -131,7 +131,7 @@ of you — and a practical course walks them in this order:
 | package | what you do there | how long |
 |---|---|---|
 | **`learn/`** | **Watch.** Terminal walkthroughs that draw the computational graph and animate the backward pass, node by node | one sitting |
-| **`exercises/`** | **Write.** Six notebooks: a new op and its derivative, layers built from engine ops, then two models actually trained on real data | q01–q04 an afternoon each; q05–q06 one session |
+| **`exercises/`** | **Train.** Six notebooks, each a real model trained on real data: tabular classification, word embeddings, BERT, then image classification, detection and segmentation | one session each |
 | **`research/`** | **Investigate.** Pick one of fifteen open questions and measure whether an idea from the literature buys accuracy for its FLOPs | 2–5 days |
 
 Nothing here needs a GPU, an account, or a download: the whole path runs on the laptop you
@@ -194,43 +194,28 @@ derivatives**, propagated layer by layer and multiplied at each step by the
 activation slope `act'(z)` and the weight matrix. The rest of the library
 (attention, the full encoder) is just *bigger graphs of the same kind*.
 
-### Step 3 — write the pieces yourself
+### Step 3 — train real models
 
-Now stop watching. The first four notebooks in `exercises/` hand you a blank `forward` (or,
-in Exercise 01, a blank `_backward`) and a grading cell that checks your gradients against
-finite differences:
+The six notebooks in `exercises/` are complete guided walkthroughs: nothing to fill in, the
+maths beside the code, every model trained on real data on the CPU.
 
 ```bash
 pip install jupyterlab                # not a runtime dependency; only the exercises need it
-jupyter lab                           # then open exercises/q01_activations.ipynb
+jupyter lab                           # then open exercises/q01_binary_classification.ipynb
 ```
 
-- **q01** — add `sigmoid`, `swish` and `softplus` to the engine as new ops, writing the
-  local derivative by hand. This is the only exercise where you write a backward pass.
-- **q02–q04** — build layers by *composing* ops the engine already differentiates (the star
-  operation, the GLU family, learned mixtures of activations), and watch the engine produce
-  their gradients for free.
+- **q01–q03, text and tables** — an MLP on UCI Adult income, word2vec on *Flatland*,
+  and a miniBERT pre-trained with masked language modelling.
+- **q04–q06, images** — a CNN that classifies MNIST digits, a single-head grid detector
+  that finds digits on a canvas, and a U-Net that segments ink on DIBCO document pages.
 
-A PASS means your analytic gradient matched a numerical one to about `1e-9`. Unfinished
-pieces report `SKIPPED`, so a half-done notebook still grades the parts you did. Details in
-[Exercises (Jupyter notebooks)](#exercises-jupyter-notebooks).
+Details in [Exercises (Jupyter notebooks)](#exercises-jupyter-notebooks).
 
-### Step 4 — train something real
-
-The last two notebooks are complete — nothing to fill in — because their job is to show the
-whole pipeline at once, with the maths beside the code:
-
-- **q05** — an MLP that classifies UCI Adult income: softmax, cross entropy, Adam, a
-  train/validation split, and the FLOPs it all cost. This is the first time the pieces
-  become a model that learns (~8 s to run).
-- **q06** — word2vec on the *Flatland* corpus: embeddings learned from raw text with no
-  labels at all, scored before and after training (~1.5 min).
-
-### Step 5 — investigate
+### Step 4 — investigate
 
 Finally, `research/01_research_questions.ipynb` turns the engine into an instrument. Fifteen
 open questions, each with the papers to read first; you pick **one** and spend two to five
-days answering it experimentally, measuring **accuracy per FLOP** against the q05/q06
+days answering it experimentally, measuring **accuracy per FLOP** against the q01/q02
 baselines. See [Research project](#research-project-pick-one-question).
 
 The full testing reference is in
@@ -276,7 +261,7 @@ print(layer.weight.grad)               # dL/dW (bias row included)
 ```
 
 > Optimizers (`optim.SGD`, `optim.Adam`), the loss (`loss.cross_entropy`) and the
-> WordPiece `tokenizer` are implemented — Exercises 05 and 06 train with them. What is
+> WordPiece `tokenizer` are implemented — Exercises 01 and 02 train with them. What is
 > still scaffolding: `MultiHeadAttention`, the Transformer encoder and `BERTModel`, plus
 > `nn.LayerNorm`, `nn.Dropout` and `nn.Sequential`. Their tests fail on purpose, and
 > filling some of those stubs in is exactly what a couple of the research questions ask
@@ -284,10 +269,8 @@ print(layer.weight.grad)               # dL/dW (bias row included)
 
 ## Exercises (Jupyter notebooks)
 
-The `exercises/` folder is where you stop reading and start writing. The six
-exercises are **Jupyter notebooks**: the theory is rendered next to the code, you fill in
-the blanks, and the cell below grades what you wrote by comparing the engine's gradients
-with finite differences.
+The `exercises/` folder holds six **Jupyter notebooks**, each training a real model on real
+data, with the theory rendered next to the code.
 
 ### Install the notebook dependencies
 
@@ -299,7 +282,7 @@ pip install jupyterlab
 ```
 
 `matplotlib` comes with `requirements.txt`, for visualisation only: the notebooks plot
-images and curves with it (Exercise 09 draws digits, filters and feature maps). The library
+images and curves with it (Exercise 04 draws digits, filters and feature maps). The library
 itself never imports it — `dlcb` computes with NumPy alone, and `setup.py` installs only
 NumPy.
 
@@ -311,66 +294,25 @@ Start Jupyter **from the project root** and open the first notebook:
 jupyter lab                  # or: jupyter notebook
 ```
 
-Then open `exercises/q01_activations.ipynb`. Opening the `.ipynb` files directly in VS Code
+Then open `exercises/q01_binary_classification.ipynb`. Opening the `.ipynb` files directly in VS Code
 (or any other notebook editor) works just as well — the first cell of every notebook puts
 the project root on `sys.path`, so `import dlcb` resolves whether the kernel starts in
 the project root or inside `exercises/`.
 
 ### The six exercises, in order
 
-| # | Notebook | What you build |
+| # | Notebook | What you train |
 |---|---|---|
-| 01 | `q01_activations.ipynb` | `sigmoid`, `swish`, `softplus` as **new engine ops** — forward *and* the hand-written `_backward` |
-| 02 | `q02_rewrite_the_stars.ipynb` | The **star operation** (`act(u) * v`) as `nn.Module` layers — composed ops, so autograd writes the backward for you |
-| 03 | `q03_gated_linear_units.ipynb` | The **GLU family** (GLU, GTU, bilinear, GEGLU, SwiGLU) |
-| 04 | `q04_learnable_activations.ipynb` | A **learned mix** of ReLU/GELU/SiLU, with trainable coefficients |
-| 05 | `q05_binary_classification.ipynb` | The first **trained** network: an MLP that classifies UCI Adult income (~8 s to run) |
-| 06 | `q06_learn_embedding.ipynb` | **word2vec** on *Flatland* — skip-gram with negative sampling (~1.5 min to run) |
+| 01 | `q01_binary_classification.ipynb` | An MLP that classifies **UCI Adult** income: softmax, cross entropy, Adam, FLOPs (~8 s) |
+| 02 | `q02_learn_embedding.ipynb` | **word2vec** on *Flatland* — skip-gram with negative sampling (~1.5 min) |
+| 03 | `q03_bert_training.ipynb` | A **miniBERT** pre-trained with masked language modelling |
+| 04 | `q04_image_classification.ipynb` | A **CNN** that classifies MNIST digits (`Conv2d`, `MaxPool2d`) |
+| 05 | `q05_object_detection.ipynb` | A grid **detector** that finds and labels digits on a canvas, with an error analysis |
+| 06 | `q06_image_segmentation.ipynb` | A **U-Net** that segments ink on DIBCO 2018 pages (`ConvTranspose2d`) |
 
-Work through them in that order — they build on each other. Exercise 03 asks you to bring
-the `swish` you wrote in Exercise 01 over into one cell, so a passing SwiGLU check
-validates both notebooks at once.
-
-**01–04 are fill-in exercises**: you write a `forward` (or, in 01, a `_backward`) and a
-grading cell checks it against finite differences. **05 and 06 are complete** — nothing to
-fill in. They are where the pieces become a network that actually trains on real data, so
-they read as guided walkthroughs: the maths next to the code, in the notation of the
-*Neural Networks* lecture notes, with each section naming the part of the notes it puts to
-work.
-
-### How a notebook works
-
-1. Run the **setup** cell at the top (imports and the `sys.path` bootstrap).
-2. In 01–04, fill in each cell marked `# TODO:` — remove its `raise NotImplementedError`
-   and write the forward pass. Everything under a **GIVEN** heading is the harness; leave
-   it alone. In 05–06 there is nothing to fill in: read a section, run its cell, and check
-   the claim it makes.
-3. Run the **grading** cell. It prints, per tensor,
-   `max|analytic - numeric|` — the difference between the gradient `backward()` produced
-   and the same gradient recomputed by central finite differences. Anything around `1e-9`
-   is a PASS; a large number means the forward (or, in Exercise 01, the derivative) is
-   wrong. Unfinished pieces are reported as `SKIPPED`, so a half-finished notebook still
-   grades the parts you did.
-
-The checker itself lives in [`exercises/grading.py`](exercises/grading.py) — plain,
-readable code that knows nothing about the engine internals, which is exactly why its
-agreement is evidence.
-
-### The two trained exercises
-
-Exercises 05 and 06 are the ones that leave the toy setting: they load real data and run a
-real training loop, so they cost more than a keystroke to run (~8 s and ~1.5 min
-respectively, on CPU, in pure NumPy). Both are self-contained notebooks — run the cells top
-to bottom.
-
-- `q05_binary_classification.ipynb` — a `Linear -> ReLU -> Linear` classifier on **UCI
-  Adult**, trained full-batch with Adam and softmax cross entropy. It is the first place the
-  whole pipeline appears at once, and it checks its own claims: the softmax + cross-entropy
-  gradient is verified against the formula, and the training/validation curves are plotted
-  (needs `matplotlib`).
-- `q06_learn_embedding.ipynb` — **word2vec** (skip-gram with negative sampling) over the
-  *Flatland* corpus, learning an embedding table from raw text with no labels. It scores
-  itself with a silhouette report over three word groups, printed before and after training.
+Nothing to fill in: read a section, run its cell, and check the claim it makes. Each
+section names the part of the *Neural Networks* lecture notes it puts to work. Datasets
+download on first use and are checked by MD5.
 
 ## Research project (pick one question)
 
@@ -387,7 +329,7 @@ They share one axis, the one the engine can measure about itself: **accuracy per
 `dlcb/engine.py` counts the arithmetic it executes (`reset_flops()` / `flop_count()`),
 so every question is a trade-off — *does this idea buy accuracy for its compute?* — rather
 than the unanswerable *does this idea help?*. The themes span cheaper layers (low-rank,
-ternary weights, sparsity, conditional compute), activations and gating (extending q02–q04),
+ternary weights, sparsity, conditional compute), activations and gating,
 losses and regularisation (focal and poly losses, R-Drop, mixup), optimisation (Lion, Muon,
 equal-budget comparisons), and representation learning (distillation, data pruning,
 contrastive pretraining, embedding-table shape). Each question comes with two to four
@@ -411,10 +353,10 @@ rows += repeat(lambda s: run_adult(my_variant, seed=s, name="my variant"))
 print(summarize(rows, baseline="baseline"))   # mean ± std, FLOPs, and the delta
 ```
 
-It runs the q05 loop (or the q06 one, via `run_sgns`) and returns the score *with* its
+It runs the q01 loop (or the q02 one, via `run_sgns`) and returns the score *with* its
 training and inference FLOPs, so fifteen students answering fifteen different questions
 produce tables that can be read side by side. It is checked against the notebooks it
-mirrors: `run_adult(baseline_mlp, seed=0)` reproduces q05's 0.8543 test accuracy and its
+mirrors: `run_adult(baseline_mlp, seed=0)` reproduces q01's 0.8543 test accuracy and its
 84,227,782,200 training FLOPs exactly.
 
 ## Tests and didactic walkthroughs

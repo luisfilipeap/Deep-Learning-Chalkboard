@@ -1,14 +1,13 @@
 """Hands-on exercises for students, built on the dlcb autograd engine.
 
-The engine is the trusted foundation; here you *extend* it. See README.md.
+All six exercises are **Jupyter notebooks**: complete, guided walkthroughs that
+train a real model on real data. Start Jupyter from the project root and open
+``exercises/q01_binary_classification.ipynb``. See README.md.
 
-All six exercises are **Jupyter notebooks**, meant to be worked in order. Start
-Jupyter from the project root and open ``exercises/q01_activations.ipynb``.
-
-- ``q01`` … ``q04`` are fill-in exercises: you write a ``forward`` (or, in
-  Exercise 01, a ``_backward``) and a grading cell checks it against finite
-  differences.
-- ``q05`` and ``q06`` are complete, guided walkthroughs that **train** on real
-  data — an Adult income classifier and word2vec embeddings over *Flatland*.
-- ``grading.py`` is the finite-difference harness the first four notebooks share.
+- ``q01`` — an MLP that classifies UCI Adult income.
+- ``q02`` — word2vec embeddings learned from *Flatland*.
+- ``q03`` — a miniBERT pre-trained with masked language modelling.
+- ``q04`` — a CNN that classifies MNIST digits.
+- ``q05`` — a grid detector that finds and labels digits on a canvas.
+- ``q06`` — a U-Net that segments ink on DIBCO 2018 document pages.
 """
