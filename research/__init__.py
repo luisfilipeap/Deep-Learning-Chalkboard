@@ -1,6 +1,6 @@
 """Research scaffolding: the tools a student needs to *investigate* with this engine.
 
-``exercises/`` teaches how the engine works (q01–q06). This folder is for the step
+``exercises/`` trains real models with the engine (q01–q06). This folder is for the step
 after that: picking one open question and running experiments for a few days.
 
 - ``01_research_questions.ipynb`` — fifteen questions to choose from, the

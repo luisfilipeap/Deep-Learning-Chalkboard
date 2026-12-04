@@ -4,7 +4,7 @@ Every question in ``01_research_questions.ipynb`` and ``02_research_questions.ip
 buy accuracy per FLOP?* — so every experiment has to report two numbers, not one.
 This module makes that cheap and, more importantly, **comparable**: two students
 answering two different questions should produce tables that can be read side by
-side, and against the q05 / q06 baselines.
+side, and against the q01 / q02 baselines.
 
     from research.benchmark import run_adult, baseline_mlp, repeat, summarize
 
@@ -13,21 +13,21 @@ side, and against the q05 / q06 baselines.
 
 What it gives you:
 
-- :func:`run_adult` — the q05 training loop (Adult income, full-batch Adam),
+- :func:`run_adult` — the q01 training loop (Adult income, full-batch Adam),
   parameterised so a question can swap the model, the loss, the optimiser or the
   schedule without forking it. Returns a :class:`Result` carrying train/val/test
   accuracy, **training FLOPs**, **inference FLOPs** and wall time.
-- :func:`run_sgns` — the q06 loop (word2vec on *Flatland*), scored by the
+- :func:`run_sgns` — the q02 loop (word2vec on *Flatland*), scored by the
   silhouette of the representative word groups before and after training.
-- :func:`run_mnist` — the q09 loop (a small CNN on MNIST digits, mini-batch
+- :func:`run_mnist` — the q04 loop (a small CNN on MNIST digits, mini-batch
   Adam), for the questions about convolutional layers.
 - :func:`repeat` / :func:`summarize` / :func:`pareto` — three seeds, mean ± std,
   and the accuracy-versus-FLOPs picture that answers most of the questions.
 
 The notebooks in ``exercises/`` are the didactic version of these loops, written
 out cell by cell; this file is the compact instrument. It is checked against them:
-``run_adult(baseline_mlp, seed=0)`` reproduces q05's 0.8543 test accuracy and its
-84,227,782,200 training FLOPs exactly, and ``run_sgns`` reproduces q06's
+``run_adult(baseline_mlp, seed=0)`` reproduces q01's 0.8543 test accuracy and its
+84,227,782,200 training FLOPs exactly, and ``run_sgns`` reproduces q02's
 -0.058 -> +0.141 silhouette. If you change this file, keep that true.
 """
 
@@ -98,7 +98,7 @@ class count_flops:
 
 
 # ============================================================================ #
-# Adult income classification (the q05 task)
+# Adult income classification (the q01 task)
 # ============================================================================ #
 _ADULT_CACHE: Dict[str, object] = {}
 
@@ -112,7 +112,7 @@ def load_adult_cached() -> Tuple[object, object]:
 
 
 def train_val_split(X: np.ndarray, y: np.ndarray, val_frac: float = 0.2):
-    """Column-oriented hold-out split (identical to the one in q05)."""
+    """Column-oriented hold-out split (identical to the one in q01)."""
     n = X.shape[1]
     perm = np.random.permutation(n)
     n_val = int(n * val_frac)
@@ -121,7 +121,7 @@ def train_val_split(X: np.ndarray, y: np.ndarray, val_frac: float = 0.2):
 
 
 class MLP(nn.Module):
-    """``Linear -> act -> Linear`` — the q05 model, with the width and the
+    """``Linear -> act -> Linear`` — the q01 model, with the width and the
     activation left as knobs (several questions vary exactly those)."""
 
     def __init__(self, n_features: int, hidden: int = 64, n_classes: int = 2,
@@ -135,7 +135,7 @@ class MLP(nn.Module):
 
 
 def baseline_mlp(n_features: int) -> MLP:
-    """The q05 reference model: 108 -> 64 -> ReLU -> 2."""
+    """The q01 reference model: 108 -> 64 -> ReLU -> 2."""
     return MLP(n_features, hidden=64)
 
 
@@ -146,7 +146,7 @@ def accuracy(model: nn.Module, X: np.ndarray, y: np.ndarray) -> float:
 
 
 def default_loss(model: nn.Module, X: cpu.Tensor, y: np.ndarray) -> cpu.Tensor:
-    """Softmax cross entropy on column-oriented logits (the q05 objective)."""
+    """Softmax cross entropy on column-oriented logits (the q01 objective)."""
     return cross_entropy(model(X).T, y)
 
 
@@ -172,7 +172,7 @@ def run_adult(
         Anything with a ``forward`` producing ``(n_classes, batch)`` logits.
     loss_fn : ``(model, X, y) -> scalar Tensor``
         Full control of the forward and the objective — this is where mixup,
-        R-Drop, distillation or a reweighted loss goes. Defaults to the q05
+        R-Drop, distillation or a reweighted loss goes. Defaults to the q01
         objective. Whatever it does is counted in the FLOP tally.
     opt_factory : ``(params, lr) -> Optimizer``
         e.g. ``lambda p, lr: optim.SGD(p, lr=lr, momentum=0.9)``, or your own.
@@ -254,7 +254,7 @@ def run_adult(
 
 
 # ============================================================================ #
-# word2vec on Flatland (the q06 task)
+# word2vec on Flatland (the q02 task)
 # ============================================================================ #
 REPRESENTATIVE: Dict[str, List[str]] = {
     "shapes": ["triangle", "square", "pentagon", "hexagon", "circle", "polygon"],
@@ -362,7 +362,7 @@ def silhouette_samples(vectors: np.ndarray, labels: np.ndarray) -> np.ndarray:
 
 
 def silhouette_score(vectors: np.ndarray, labels: np.ndarray) -> float:
-    """Mean silhouette coefficient — the q06 headline metric."""
+    """Mean silhouette coefficient — the q02 headline metric."""
     return float(silhouette_samples(vectors, labels).mean())
 
 
@@ -464,7 +464,7 @@ def run_sgns(
 
 
 # ============================================================================ #
-# MNIST digit classification (the q09 task)
+# MNIST digit classification (the q04 task)
 # ============================================================================ #
 _MNIST_CACHE: Dict[str, object] = {}
 
@@ -478,11 +478,11 @@ def load_mnist_cached() -> Tuple[object, object]:
 
 
 class DigitCNN(nn.Module):
-    """The q09 model: two (conv -> ReLU -> 2×2 max-pool) stages and a linear head.
+    """The q04 model: two (conv -> ReLU -> 2×2 max-pool) stages and a linear head.
 
     ``kernel`` is the one knob: both convolutions use it, with ``padding`` chosen
-    so that the spatial sizes are those of the q09 model whatever the kernel
-    (28 -> 24 -> 12 -> 8 -> 4). With ``kernel=5`` this *is* the q09 network,
+    so that the spatial sizes are those of the q04 model whatever the kernel
+    (28 -> 24 -> 12 -> 8 -> 4). With ``kernel=5`` this *is* the q04 network,
     5 994 parameters.
     """
 
@@ -504,7 +504,7 @@ class DigitCNN(nn.Module):
 
 
 def baseline_cnn() -> DigitCNN:
-    """The q09 reference model: 5×5 kernels, 8 and 16 channels."""
+    """The q04 reference model: 5×5 kernels, 8 and 16 channels."""
     return DigitCNN(kernel=5)
 
 
@@ -529,7 +529,7 @@ def run_mnist(
 ) -> Result:
     """Train a CNN on MNIST digits and report test accuracy *and* its FLOPs.
 
-    The q09 recipe: the first ``n_train`` training digits, mini-batches of 64,
+    The q04 recipe: the first ``n_train`` training digits, mini-batches of 64,
     Adam at 3e-3, 4 epochs, softmax cross-entropy. ``model_factory()`` must
     return a module mapping ``(batch, 28, 28, 1)`` images to ``(batch, 10)``
     logits.
@@ -539,7 +539,7 @@ def run_mnist(
     Result
         ``score`` is accuracy on the 10 000 test digits. ``train_flops`` counts
         the training steps only (no validation passes); ``infer_flops`` is one
-        forward pass over the test set. The q09 notebook draws other random
+        forward pass over the test set. The q04 notebook draws other random
         numbers before building its model, so ``seed=0`` here does not repeat its
         exact run; the baseline numbers to compare against are this function's.
     """
