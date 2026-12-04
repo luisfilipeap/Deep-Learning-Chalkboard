@@ -1,22 +1,26 @@
 # DL ChalkBoard
 
+> *"What I cannot create, I do not understand.
+> Know how to solve every problem that has been solved."*
+> — Richard Feynman's blackboard at Caltech, at the time of his death (February 1988).
+
+This project is built in that spirit, and its name comes from the Feynman's chalkboard: the surest
+way to understand deep learning is to build it from scratch, one derivation at a time. Here, *from scratch* is meant literally — **NumPy is the only dependency
+of the library, used only as an array computation backend**.
+
+
 <p align="center">
   <img src="docs/feynman_blackboard.jpg" alt="Richard Feynman's blackboard at Caltech at the time of his death, February 1988. Top left: What I cannot create, I do not understand. Know how to solve every problem that has been solved." width="720">
 </p>
 
-> *"What I cannot create, I do not understand.
-> Know how to solve every problem that has been solved."*
-> — Richard Feynman's blackboard at Caltech, at the time of his death (February 1988).
+
 
 <sub>**Photo:** *Richard Feynman's blackboard at time of his death*, 1988. Caltech Images
 Collection, identifier 1.10-29. Courtesy of the Archives, California Institute of
 Technology. Reproduced here for educational purposes; all rights remain with the Caltech
 Archives and Special Collections.</sub>
 
-This project is built in that spirit, and its name comes from the Feynman's chalkboard: the surest
-way to understand deep learning is to build it from scratch, one derivation at a time. Here, *from scratch* is meant literally — **NumPy is the only dependency
-of the library, used only as an array computation backend** (the notebooks add `matplotlib`, to
-draw pictures).
+
 
 ## What is DL ChalkBoard?
 
