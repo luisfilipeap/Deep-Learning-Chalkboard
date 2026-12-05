@@ -42,8 +42,8 @@ something you can read line by line:
 ![Gradient-graph walkthrough](docs/demo.svg)
 
 The same drawing scales up unchanged: a single `wᵀ @ x` op, or a whole stack of
-`Linear` layers — it is always *a bigger graph of the same kind* (run
-`python -m learn.viz02_nn` to see three activated layers chained together).
+`Linear` layers — it is always *a bigger graph of the same kind* (open
+`04_two_layers` in `python -m learn.debugger` to see two layers chained together).
 
 ## Who is it for?
 
@@ -66,9 +66,8 @@ The same drawing scales up unchanged: a single `wᵀ @ x` op, or a whole stack o
   immediately observe the effect on the gradients.
 - Debug student implementations by comparing **analytic vs numerical**
   gradients.
-- Choose the precision and RNG seed of the demo on the command line, so the
-  same walkthrough can be shown under different settings
-  (`python -m learn.viz01_engine --precision float32 --seed 0`).
+- Write your own example script and step through it in the debugger
+  (`python -m learn.debugger my_script.py --precision float32`).
 
 ### For researchers
 
@@ -131,7 +130,7 @@ of you — and a practical course walks them in this order:
 
 | package | what you do there | how long |
 |---|---|---|
-| **`learn/`** | **Watch.** Terminal walkthroughs that draw the computational graph and animate the backward pass, node by node | one sitting |
+| **`learn/`** | **Watch.** A terminal debugger that steps through small example scripts, drawing the computational graph and the maths of every forward and backward step | one sitting |
 | **`exercises/`** | **Train.** Six notebooks, each a real model trained on real data: tabular classification, word embeddings, BERT, then image classification, detection and segmentation | one session each |
 | **`research/`** | **Investigate.** Pick one of eight open questions and measure whether an idea from the literature buys accuracy for its FLOPs | 2–5 days |
 
@@ -140,62 +139,45 @@ installed it on.
 
 ### Step 1 — watch the gradient engine
 
-The didactic visualisations live in the `learn/` package and are run as modules from the
-project root (use `-m` so `dlcb` is importable — running the file by path is not).
-With the virtual environment activated:
+`learn/` holds a math debugger for the terminal and a folder of short example scripts,
+`learn/examples/`. Run it from the project root, with the virtual environment activated:
 
 ```bash
-python -m learn.viz01_engine
+python -m learn.debugger                          # opens the menu on 01_neuron
+python -m learn.debugger --example 03_neuron_loss
+python -m learn.debugger my_script.py             # any script of yours
+python -m learn.debugger --precision float32      # the engine's float dtype
 ```
 
-This standalone run also lets you choose the numerical precision and the RNG seed, so you
-can watch the same walkthrough under different settings and get reproducible numbers:
+Pick a script in the menu and follow it in three panels kept in sync: the script's
+**code** (the current line highlighted), the **computational graph** the engine builds,
+and the **chalkboard**, where the maths of each step is written out with the real
+numbers. Like a debugger's *step over*, every tensor the script creates is one forward
+step, top to bottom. There is a backward pass only where the script calls
+`.backward()`: it starts on that line and walks the lines back up, one chain-rule step
+per op. Every number comes from the engine itself.
 
-```bash
-python -m learn.viz01_engine --precision float32 --seed 0
-python -m learn.viz01_engine --precision float16 --seed 42
-```
+| example | what to take away |
+|---|---|
+| `01_neuron` | the forward pass of one neuron, `y = tanh(wᵀ @ x)`, with the bias trick `x_0 = 1`; no `.backward()`, so no gradients |
+| `02_square` | `y = x * x`: one tensor reached by two paths gets two contributions, 3 + 3 = 6 |
+| `03_neuron_loss` | the same neuron with a squared-error loss; `loss.backward()` sends the chain rule back to the weights |
+| `04_two_layers` | two `nn.Linear` layers: each is a matrix with the bias folded in as row 0, and backprop chains through both |
+| `05_train_regression` | training on a batch of 4 samples (one per column): a loss per example, the cost `J` is their mean, and each `optimizer.step()` moves the weights against `∂J/∂W` |
+| `06_train_classification` | the same for 3 classes: softmax down each column, cross-entropy as the mean of the per-example losses |
 
-- `--precision` picks the engine's float dtype (`float16` / `float32` / `float64`;
-  default `float64`).
-- `--seed` seeds NumPy's RNG so the run is reproducible (omit for a random run).
+The code panel is an editor: change a number or a line and, a moment after you stop
+typing, the script runs again and the graph and the chalkboard follow (edits stay in the
+debugger; the file is not saved). On the chalkboard, values up to 4 × 4 are written out
+as matrices, bigger ones by their space (`x ∈ ℝ⁵`).
 
-What you will see, and what to take away from it:
+`alt+→` next, `alt+←` previous, `alt+p` play/pause, `alt+r` reset, `ctrl+q` quit — these
+work even while typing in the editor; outside it (`esc` leaves it) also `→`, `←`, `space`,
+`r`. Click a node to find its line and maths. It needs
+`textual[syntax]` (in `requirements.txt`, visualisation only).
+Each example is also an ordinary script: `python -m learn.examples.01_neuron`.
 
-1. **An input column vector** `x` and a **weight column vector** `w`. The demo
-   uses the "bias trick": the input is *augmented* with a leading constant
-   `x_0 = 1`, so `w_0` plays the role of the bias.
-2. **The forward pass** of a tiny linear layer, computing `z = wᵀ @ x` (a matrix
-   multiplication) and then `y = tanh(z)`, step by step.
-3. **The computational graph as a vertical tree** (output on top, operands
-   hanging below with `git`-style connectors), each node annotated with its
-   forward `value` and its `grad` — column vectors and matrices drawn in their
-   mathematical shape.
-4. **The backward pass, animated step by step.** Each step fills in one node's
-   gradient and prints the local derivative rule it used (for the `tanh`, the
-   matmul `@`, and the transpose), so you watch the chain rule propagate from
-   the output seed back to every input.
-
-Read the graph from the top down to follow the forward pass, then read the
-gradients to see how `backward()` distributes the chain rule from the output
-back to every input.
-
-### Step 2 — watch a layer, and how stacking layers chains derivatives
-
-Once the engine clicks, move up one level to the `nn` layers:
-
-```bash
-python -m learn.viz02_nn --seed 5      # seed 5 keeps every ReLU unit lively
-```
-
-This walkthrough shows that a `Linear` layer is **just a matrix** (with the bias
-folded into row 0 via the same `x_0 = 1` trick), then a nonlinearity; and that
-**stacking three activated layers turns the backward pass into a chain of
-derivatives**, propagated layer by layer and multiplied at each step by the
-activation slope `act'(z)` and the weight matrix. The rest of the library
-(attention, the full encoder) is just *bigger graphs of the same kind*.
-
-### Step 3 — train real models
+### Step 2 — train real models
 
 The six notebooks in `exercises/` are complete guided walkthroughs: nothing to fill in, the
 maths beside the code, every model trained on real data on the CPU.
@@ -212,7 +194,7 @@ jupyter lab                           # then open exercises/q01_binary_classific
 
 Details in [Exercises (Jupyter notebooks)](#exercises-jupyter-notebooks).
 
-### Step 4 — investigate
+### Step 3 — investigate
 
 Finally, `research/01_research_questions.ipynb` turns the engine into an instrument. Eight
 open questions, each with the papers to read first; you pick **one** and spend two to five
@@ -383,10 +365,9 @@ The project keeps two concerns cleanly apart:
 1. **Software tests** (`test/`) — ordinary correctness checks (broadcasting,
    matmul, softmax, finite-difference gradient checks, the layers, the
    cross-layer chain rule). These only assert; they do not teach.
-2. **Didactic walkthroughs** (`learn/`) — runnable visualisations that *print to
-   the console* to teach what is happening internally, e.g. drawing the
-   computational graph and animating how reverse-mode autodiff propagates the
-   chain rule from the output back to the inputs.
+2. **Didactic tools** (`learn/`) — the terminal math debugger and its example
+   scripts, which show what is happening internally: the computational graph
+   and how reverse-mode autodiff propagates the chain rule back to the inputs.
 
 First install the test dependency (already covered if you ran the setup above):
 
@@ -399,30 +380,20 @@ pip install pytest
 ```bash
 pytest                                       # everything — all pass
 pytest -v                                    # verbose, one line per test
-pytest test/test_viz.py                      # smoke-check the learn/ walkthroughs
+pytest test/test_trace.py                    # the math debugger and its examples
 ```
 
 Every test passes; any failure is a real problem.
 
-### Run the didactic walkthroughs
-
-The walkthroughs live in `learn/` and are run as modules from the project root
-(use `-m` so `dlcb` is importable, not by path):
+### Run the math debugger
 
 ```bash
-python -m learn.viz01_engine                               # autograd engine, node by node
-python -m learn.viz01_engine --precision float32 --seed 0  # pick dtype and seed
-python -m learn.viz02_nn --seed 5                           # a layer + the chain rule over a stack
+python -m learn.debugger                          # pick an example script in the menu
+python -m learn.debugger --example 02_square      # open one directly
 ```
 
-- `viz01_engine` — input vector → forward pass → ASCII graph annotated with
-  gradients → step-by-step backward animation.
-- `viz02_nn` — a `Linear` layer as a matrix, then three activated layers whose
-  backward pass is shown as a layer-by-layer chain of derivatives.
-
-Both accept `--precision` and `--seed`. (A lightweight `pytest test/test_viz.py`
-just smoke-checks that the walkthroughs still run.)
+See [Step 1](#step-1--watch-the-gradient-engine) for what it shows.
 
 > New here? Follow the [Learning path](#learning-path-start-here) above — it
-> walks you through the engine demo first, since every other module is built
+> walks you through the math debugger first, since every other module is built
 > on top of it.

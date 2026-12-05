@@ -1,10 +1,21 @@
-"""Didactic visualisations for DL ChalkBoard.
+"""Didactic tools for DL ChalkBoard: a math debugger for the terminal.
 
-This package holds the *runnable walkthroughs* (the ``viz_*`` modules) that print
-a computational graph and animate reverse-mode autodiff, so the maths of the
-library can be read line by line. They are kept separate from ``test/`` (which
-holds only the software/correctness tests) and are meant to be run directly::
+``learn/examples/`` holds short scripts that use the engine; the debugger runs
+one, records what the engine does, and lets you step through it — code, graph
+and chalkboard side by side (needs ``textual``)::
 
-    python -m learn.viz01_engine     # the autograd engine, node by node
-    python -m learn.viz02_nn         # a linear layer + the chain rule over a stack
+    python -m learn.debugger                          # pick an example in the menu
+    python -m learn.debugger --example 02_square      # open one directly
+    python -m learn.debugger my_script.py             # any script of yours
+
+How it is built, each layer using only the ones above it:
+
+- ``nodes.py``      — reading a graph node: name, kind, operands, value;
+- ``rules.py``      — the chain rule of each op, as equations (a registry:
+                      one function per op; ops without one get a generic line);
+- ``chalkboard.py`` — lays an equation out as text, matrices in their shape;
+- ``trace.py``      — runs a script and records what the engine does;
+- ``debugger.py``   — the Textual screen that draws the recording.
+
+Everything but ``debugger.py`` is plain Python, tested in ``test/test_trace.py``.
 """

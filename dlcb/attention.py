@@ -7,7 +7,7 @@ itself turns out to need **no new backward rule**: it is a composition of ops th
 engine already differentiates (``@``, ``*``, ``+``, ``softmax``, ``reshape`` and
 ``transpose``). That is the didactic point of this module: once you trust those
 few ops, you can trust attention, because the gradient is assembled by the same
-chain rule you watched in ``learn/viz01_engine``.
+chain rule you watched in the math debugger (``python -m learn.debugger``).
 
 The idea in one paragraph
 -------------------------
