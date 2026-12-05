@@ -10,8 +10,8 @@ Run them with::
 
     pytest test/test_engine.py
 
-The didactic *visualisation* of the gradient graph now lives separately, in
-``learn/viz01_engine.py`` (run it with ``python -m learn.viz01_engine``).
+The didactic *visualisation* of the gradient graph lives separately, in the
+math debugger (``python -m learn.debugger``).
 """
 
 import numpy as np
