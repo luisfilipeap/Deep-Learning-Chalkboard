@@ -13,7 +13,7 @@ from dlcb.nn import (
     Sequential,
 )
 from dlcb.conv import AvgPool2d, Conv2d, ConvTranspose2d, Flatten, MaxPool2d
-from dlcb.attention import MultiHeadAttention, scaled_dot_product_attention
+from dlcb.attention import MultiHeadAttention, padding_mask, scaled_dot_product_attention
 from dlcb.transformer import (
     BERTEmbeddings,
     BERTForMaskedLM,
@@ -21,6 +21,7 @@ from dlcb.transformer import (
     EncoderLayer,
     PositionwiseFeedForward,
     TransformerEncoder,
+    mask_tokens,
 )
 from dlcb.optim import Adam, Optimizer, SGD
 from dlcb.loss import cross_entropy, masked_lm_loss
@@ -47,6 +48,7 @@ __all__ = [
     "AvgPool2d",
     "Flatten",
     "scaled_dot_product_attention",
+    "padding_mask",
     "MultiHeadAttention",
     "PositionwiseFeedForward",
     "EncoderLayer",
@@ -54,6 +56,7 @@ __all__ = [
     "BERTEmbeddings",
     "BERTModel",
     "BERTForMaskedLM",
+    "mask_tokens",
     "Optimizer",
     "SGD",
     "Adam",

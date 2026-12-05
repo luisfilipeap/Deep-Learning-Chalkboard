@@ -117,13 +117,10 @@ pip install -r requirements.txt
 ### Check the install
 
 ```bash
-pytest test/test_engine.py test/test_nn.py     # the parts you will actually use
+pytest
 ```
 
-Everything there should pass. A full `pytest` also runs `test/test_model.py`, which
-**fails on purpose**: attention and the Transformer encoder are the parts of the library
-that are still scaffolding, so their four tests raise `NotImplementedError`. Four failures
-in `test_model.py` mean your install is fine; anything else does not.
+Every test should pass (about ten seconds).
 
 ## Learning path (start here)
 
@@ -136,7 +133,7 @@ of you — and a practical course walks them in this order:
 |---|---|---|
 | **`learn/`** | **Watch.** Terminal walkthroughs that draw the computational graph and animate the backward pass, node by node | one sitting |
 | **`exercises/`** | **Train.** Six notebooks, each a real model trained on real data: tabular classification, word embeddings, BERT, then image classification, detection and segmentation | one session each |
-| **`research/`** | **Investigate.** Pick one of fifteen open questions and measure whether an idea from the literature buys accuracy for its FLOPs | 2–5 days |
+| **`research/`** | **Investigate.** Pick one of eight open questions and measure whether an idea from the literature buys accuracy for its FLOPs | 2–5 days |
 
 Nothing here needs a GPU, an account, or a download: the whole path runs on the laptop you
 installed it on.
@@ -217,7 +214,7 @@ Details in [Exercises (Jupyter notebooks)](#exercises-jupyter-notebooks).
 
 ### Step 4 — investigate
 
-Finally, `research/01_research_questions.ipynb` turns the engine into an instrument. Fifteen
+Finally, `research/01_research_questions.ipynb` turns the engine into an instrument. Eight
 open questions, each with the papers to read first; you pick **one** and spend two to five
 days answering it experimentally, measuring **accuracy per FLOP** against the q01/q02
 baselines. See [Research project](#research-project-pick-one-question).
@@ -264,12 +261,30 @@ y.sum().backward()                     # gradients flow into layer.weight
 print(layer.weight.grad)               # dL/dW (bias row included)
 ```
 
-> Optimizers (`optim.SGD`, `optim.Adam`), the loss (`loss.cross_entropy`) and the
-> WordPiece `tokenizer` are implemented — Exercises 01 and 02 train with them. What is
-> still scaffolding: `MultiHeadAttention`, the Transformer encoder and `BERTModel`, plus
-> `nn.LayerNorm`, `nn.Dropout` and `nn.Sequential`. Their tests fail on purpose, and
-> filling some of those stubs in is exactly what a couple of the research questions ask
-> of you.
+**A miniBERT.** Attention, the encoder and the masked-language-model head are built
+from the same engine ops — no new backward rule anywhere. Activations are token-major,
+`(batch, seq, d_model)`:
+
+```python
+import numpy as np
+from dlcb import set_seed
+from dlcb.transformer import BERTModel, BERTForMaskedLM, mask_tokens
+from dlcb.loss import masked_lm_loss
+
+set_seed(0)
+bert = BERTModel(vocab_size=100, d_model=64, num_layers=2, num_heads=4, d_ff=256, max_len=32)
+mlm = BERTForMaskedLM(bert, vocab_size=100)       # decoder tied to the token embeddings
+
+ids = np.random.randint(5, 100, size=(8, 16))      # ids 0-4 are [PAD] [UNK] [CLS] [SEP] [MASK]
+inputs, labels = mask_tokens(ids, mask_id=4, vocab_size=100)   # 15 %, then 80/10/10
+loss = masked_lm_loss(mlm(inputs), labels)         # cross entropy on the masked tokens only
+loss.backward()
+```
+
+`test/test_attention.py` and `test/test_model.py` check it five independent ways: against a
+plain-NumPy reference written token by token, against properties the maths guarantees,
+against finite differences for every parameter, against the masking recipe, and by
+training it on a task that can only be solved by attending to the right tokens.
 
 ## Exercises (Jupyter notebooks)
 
@@ -321,7 +336,7 @@ download on first use and are checked by MD5.
 ## Research project (pick one question)
 
 Once the exercises are done, `research/` turns the engine into an instrument. It holds
-**fifteen open research questions** — the student picks **one** and spends two to five days
+**eight open research questions** — the student picks **one** and spends two to five days
 answering it experimentally, against the code this repository already contains.
 
 ```bash
@@ -332,13 +347,11 @@ research/01_research_questions.ipynb
 They share one axis, the one the engine can measure about itself: **accuracy per FLOP**.
 `dlcb/engine.py` counts the arithmetic it executes (`reset_flops()` / `flop_count()`),
 so every question is a trade-off — *does this idea buy accuracy for its compute?* — rather
-than the unanswerable *does this idea help?*. The themes span cheaper layers (low-rank,
-ternary weights, sparsity, conditional compute), activations and gating,
-losses and regularisation (focal and poly losses, R-Drop, mixup), optimisation (Lion, Muon,
-equal-budget comparisons), and representation learning (distillation, data pruning,
-contrastive pretraining, embedding-table shape). Each question comes with two to four
-papers to read first, what to implement, the protocol to follow, and what two versus five
-days of work looks like.
+than the unanswerable *does this idea help?*. Three questions are on Adult (ternary
+weights, distillation, data pruning) and five on the q02 word embeddings, all built on
+papers from 2024 on (orthogonality regularisation, isotropy vs. clusters, training without
+negatives, Zipfian whitening, linear representations). Each question is one sentence, the
+papers to read, and what to measure.
 
 The notebook also carries the **experimental protocol** the answers share (three seeds
 minimum, mean ± standard deviation, never a claim inside the error bars, FLOPs reported
@@ -358,7 +371,7 @@ print(summarize(rows, baseline="baseline"))   # mean ± std, FLOPs, and the delt
 ```
 
 It runs the q01 loop (or the q02 one, via `run_sgns`) and returns the score *with* its
-training and inference FLOPs, so fifteen students answering fifteen different questions
+training and inference FLOPs, so students answering different questions
 produce tables that can be read side by side. It is checked against the notebooks it
 mirrors: `run_adult(baseline_mlp, seed=0)` reproduces q01's 0.8543 test accuracy and its
 84,227,782,200 training FLOPs exactly.
@@ -384,16 +397,12 @@ pip install pytest
 ### Run the software tests
 
 ```bash
-pytest test/test_engine.py test/test_nn.py   # the parts that are built — all pass
-pytest                                       # everything, including the scaffolding
+pytest                                       # everything — all pass
 pytest -v                                    # verbose, one line per test
 pytest test/test_viz.py                      # smoke-check the learn/ walkthroughs
 ```
 
-A bare `pytest` reports **four failures in `test/test_model.py`**, and that is the correct
-result today: `MultiHeadAttention`, the encoder layer and `BERTModel` are still stubs that
-raise `NotImplementedError`, and those tests are waiting for them. Anything failing outside
-`test_model.py` is a real problem.
+Every test passes; any failure is a real problem.
 
 ### Run the didactic walkthroughs
 
