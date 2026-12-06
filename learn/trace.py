@@ -2,7 +2,7 @@
 
 This is the model behind the terminal debugger (``learn/debugger.py``), kept free
 of any user-interface code so it can be tested on its own. ``trace_file(path)``
-runs one of the scripts in ``learn/examples/`` and only *observes* the engine —
+runs one of the example scripts (``DLCB-en/examples/``...) and only *observes* the engine —
 nothing is recomputed in its place:
 
 - **forward** — every ``Tensor`` the script creates is one step, in the order
@@ -35,6 +35,7 @@ import numpy as np
 from dlcb import engine as cpu
 from learn.nodes import (closure_vars, fmt, kind_of, name_of, operands,  # noqa: F401 (re-exported)
                          topological_order, transposed)
+from learn.i18n import T, examples_dir, language_of, set_language
 from learn.rules import (Equation, Val, backward_derivation, backward_paths, flat,  # noqa: F401
                          forward_derivation, inputs, partial)
 
@@ -212,9 +213,10 @@ def update_derivation(n: str, old: np.ndarray, new: np.ndarray,
         if lr > 0 and np.allclose(delta, -lr * grad, rtol=1e-5, atol=1e-12):
             d = partial(L, n)
             eqs.append((f"Δ{n} = −{lr:.4g} · {d} = −{lr:.4g} · ", Val(grad, d),
-                        f"      [gradient descent: step against {d}, learning rate {lr:.4g}]"))
+                        "      " + T("[gradient descent: step against {d}, learning rate {lr}]",
+                                      d=d, lr=f"{lr:.4g}")))
             return tuple(eqs)
-    eqs.append((f"Δ{n} = new − old: the optimizer's own rule (momentum, Adam, ...)",))
+    eqs.append((T("Δ{n} = new − old: the optimizer's own rule (momentum, Adam, ...)", n=n),))
     return tuple(eqs)
 
 
@@ -406,7 +408,7 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
         lines_hit = [f.lineno for f in traceback.extract_tb(exc.__traceback__)
                      if os.path.abspath(f.filename) == filename]
         error_line = lines_hit[-1] if lines_hit else None
-        where = f"line {lines_hit[-1]}: " if lines_hit else ""
+        where = T("line {line}: ", line=lines_hit[-1]) if lines_hit else ""
         error = f"{where}{type(exc).__name__}: {exc}" if not isinstance(exc, _TooLong) else f"{where}{exc}"
     finally:
         sys.settrace(previous_trace)
@@ -469,7 +471,7 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
                 if id(node) in visible:
                     n = name_of(node)
                     board = update_derivation(n, old, new, grads.get(id(node)), last_loss)
-                    t.steps.append(Step("update", 1, f"UPDATE · line {line} — {n} ← {n} + Δ{n}",
+                    t.steps.append(Step("update", 1, T("UPDATE · line {line} — {n} ← {n} + Δ{n}", line=line, n=n),
                                         id(node), frozenset(visible), dict(grads), frozenset(complete),
                                         frozenset(), src(line), board, values=dict(state)))
             continue
@@ -489,9 +491,10 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
             visible.add(id(node))
             der = forward_derivation(node, closures.get(id(node)))
             t.forward_info[id(node)] = (src(line), der)
-            what = "input" if not node._prev else f"op '{node._op}'"
+            what = T("input") if not node._prev else T("op '{op}'", op=node._op)
             t.steps.append(Step("forward", len(t.steps) + 1,
-                                f"FORWARD · line {line} — compute {name_of(node)} ({what})",
+                                T("FORWARD · line {line} — compute {name} ({what})",
+                                  line=line, name=name_of(node), what=what),
                                 id(node), frozenset(visible), dict(grads), frozenset(complete),
                                 frozenset((id(node), id(c)) for c in operands(node)),
                                 src(line), der, values=dict(state)))
@@ -521,11 +524,11 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
                     paths[id(c)] += 1
         arrived = {id(root): (1, 1)}
         seed = partial(rname, rname)
-        t.steps.append(Step("backward", 1, f"BACKWARD · line {line} — {rname}.backward(): seed {seed} = 1",
+        t.steps.append(Step("backward", 1, T("BACKWARD · line {line} — {r}.backward(): seed {seed} = 1", line=line, r=rname, seed=seed),
                             id(root), frozenset(visible), dict(grads), frozenset(complete), frozenset(),
                             src(line),
                             ((f"{seed} = ", Val(grads[id(root)], seed),
-                              f"      [the seed: {rname} changes one-for-one with itself]"),),
+                              "      " + T("[the seed: {r} changes one-for-one with itself]", r=rname)),),
                             values=dict(state), arrived=dict(arrived)))
         for v, upstream, before, after in ops:
             fn = closures.get(id(v))
@@ -534,7 +537,7 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
             for p in backward_paths(v, upstream, before, after, fn, rname):
                 board = p.board
                 if p.child is None:
-                    title = f"BACKWARD · line {vline} — through {name_of(v)}: no gradient flows"
+                    title = T("BACKWARD · line {line} — through {v}: no gradient flows", line=vline, v=name_of(v))
                     path, active = None, frozenset()
                 else:
                     c = id(p.child)
@@ -544,14 +547,15 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
                     if k >= paths[c]:
                         complete.add(c)
                     name = name_of(p.child)
-                    note = (f"path {k} of {paths[c]} into {name}: "
-                            + ("all paths arrived, " + partial(rname, name) + " is complete"
-                               if k >= paths[c] else f"{paths[c] - k} more to come, so +=, not ="))
-                    if k < paths[c] and isinstance(board[-1][0], str) and board[-1][0].startswith("result: "):
-                        board = board[:-1] + (("so far: " + board[-1][0][len("result: "):],) + board[-1][1:],)
+                    note = (T("path {k} of {n} into {name}: ", k=k, n=paths[c], name=name)
+                            + (T("all paths arrived, {d} is complete", d=partial(rname, name))
+                               if k >= paths[c] else T("{m} more to come, so +=, not =", m=paths[c] - k)))
+                    result = T("result: ")
+                    if k < paths[c] and isinstance(board[-1][0], str) and board[-1][0].startswith(result):
+                        board = board[:-1] + ((T("so far: ") + board[-1][0][len(result):],) + board[-1][1:],)
                     board = board + ((f"[{note}]",),)
-                    title = (f"BACKWARD · line {vline} — through {name_of(v)} into {name}"
-                             f"   (path {k} of {paths[c]})")
+                    title = T("BACKWARD · line {line} — through {v} into {name}   (path {k} of {n})",
+                              line=vline, v=name_of(v), name=name, k=k, n=paths[c])
                     path, active = (id(v), c, p.slot), frozenset({(id(v), c)})
                 t.steps.append(Step("backward", len(t.steps) + 1, title, id(v), frozenset(visible),
                                     dict(grads), frozenset(complete), active, src(vline), board,
@@ -565,14 +569,15 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
         printed = output.getvalue().splitlines() if output is not None else []
         if error:
             end_line = error_line or reached[0]
-            title = f"STOPPED · {error}" if error_line else f"STOPPED · line {end_line} — {error}"
-            board: Tuple[Equation, ...] = ((f"the script stopped: {error}",),)
+            title = (T("STOPPED · {error}", error=error) if error_line
+                     else T("STOPPED · line {line} — {error}", line=end_line, error=error))
+            board: Tuple[Equation, ...] = ((T("the script stopped: {error}", error=error),),)
         else:
             end_line = reached[0]
-            title = f"END · line {end_line} — the script ran to the end"
-            board = (("the script ran to the end",),)
-        board += ((("it printed:",),) + tuple(("    " + p,) for p in printed[-12:])
-                  if printed else (("it printed nothing",),))
+            title = T("END · line {line} — the script ran to the end", line=end_line)
+            board = ((T("the script ran to the end"),),)
+        board += (((T("it printed:"),),) + tuple(("    " + p,) for p in printed[-12:])
+                  if printed else ((T("it printed nothing"),),))
         t.steps.append(dataclasses.replace(last, phase="end", index=1, title=title, active=frozenset(),
                                            path=None, source=src(end_line), board=board))
 
@@ -593,12 +598,11 @@ def record(run: Callable[[Dict[str, object]], None], filename: str,
 # ====================================================================== #
 # The example scripts
 # ====================================================================== #
-EXAMPLES_DIR = Path(__file__).with_name("examples")
-
-
-def examples() -> Dict[str, Path]:
-    """The scripts in ``learn/examples/``, by name (``01_neuron``, ...)."""
-    return {p.stem: p for p in sorted(EXAMPLES_DIR.glob("[0-9]*.py"))}
+def examples(lang: Optional[str] = None) -> Dict[str, Path]:
+    """The example scripts of ``lang`` (``DLCB-pt/exemplos/``...), by name: the foundations
+    (``01_neuron``, ...) first, then the recent papers (``p01_ternary_weights``, ...)."""
+    folder = examples_dir(lang)
+    return {p.stem: p for pattern in ("[0-9]*.py", "p[0-9]*.py") for p in sorted(folder.glob(pattern))}
 
 
 def describe(path: Path) -> str:
@@ -607,12 +611,17 @@ def describe(path: Path) -> str:
     return doc.strip().splitlines()[0] if doc.strip() else Path(path).stem
 
 
-def trace_source(code: str, path) -> Trace:
+def trace_source(code: str, path, lang: Optional[str] = None) -> Trace:
     """Run ``code`` as if it were the script at ``path``, and record it.
 
     The debugger calls this with the editor's text, so edits take effect
-    without saving. A ``SyntaxError`` is raised before anything runs.
+    without saving. A ``SyntaxError`` is raised before anything runs. The
+    chalkboard is written in ``lang``; by default, the language of the folder
+    the script is in (``DLCB-pt/...``), else the current one.
     """
+    lang = lang or language_of(path)
+    if lang:
+        set_language(lang)
     path = os.path.abspath(path)
     compiled = compile(code, path, "exec")
 
@@ -625,11 +634,11 @@ def trace_source(code: str, path) -> Trace:
     return record(run, path, code, printed)
 
 
-def trace_file(path) -> Trace:
+def trace_file(path, lang: Optional[str] = None) -> Trace:
     """Run the script at ``path`` (as ``python path`` would) and record it."""
-    return trace_source(Path(path).read_text(encoding="utf-8"), path)
+    return trace_source(Path(path).read_text(encoding="utf-8"), path, lang)
 
 
-def trace_example(name: str) -> Trace:
-    """Trace the example script ``name`` (a key of :func:`examples`)."""
-    return trace_file(examples()[name])
+def trace_example(name: str, lang: str = "en") -> Trace:
+    """Trace the example script ``name`` of ``lang`` (a key of :func:`examples`)."""
+    return trace_file(examples(lang)[name], lang)

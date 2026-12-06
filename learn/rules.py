@@ -32,6 +32,7 @@ import numpy as np
 
 from dlcb import engine as cpu
 from learn.chalkboard import math
+from learn.i18n import T
 from learn.nodes import closure_vars, fmt, name_of, operands, transposed
 
 
@@ -84,7 +85,7 @@ def forward_derivation(node: cpu.Tensor, fn: Optional[Callable] = None) -> Tuple
     """How ``node``'s value was computed; ``fn`` is its original ``_backward``."""
     n, out = name_of(node), Val(node.data, name_of(node))
     if not node._prev:
-        return ((f"{n} is an input (a leaf of the graph)",), (f"{n} = ", out))
+        return ((T("{n} is an input (a leaf of the graph)", n=n),), (f"{n} = ", out))
     fv = closure_vars(fn or node._backward)
     op, args = node._op, _inputs(node, fv)
     vals = [Val(a.data, name_of(a)) for a in args]
@@ -94,7 +95,7 @@ def forward_derivation(node: cpu.Tensor, fn: Optional[Callable] = None) -> Tuple
     if op.startswith("**") and args:
         return ((f"{n} = {name_of(args[0])}{op} = ", vals[0], f"{op} = ", out),)
     call = f"{op}({', '.join(name_of(a) for a in args)})"
-    where = f" along axis {fv['axis']}" if op in ("cat", "softmax") and "axis" in fv else ""
+    where = T(" along axis {axis}", axis=fv["axis"]) if op in ("cat", "softmax") and "axis" in fv else ""
     numbers: list = [f"{op}("]
     for i, v in enumerate(vals):
         numbers += ([", "] if i else []) + [v]
@@ -204,10 +205,12 @@ def _(c):
     a, b = c.a, c.b
     na, nb = c.name(a), c.name(b)
     return [term(a, f"{c.up} @ {transposed(nb)}",
-                 f"{c.n} = {na} @ {nb}: {c.local(a)} is {nb}, applied on the right as @ {transposed(nb)}",
+                 T("{n} = {a} @ {b}: {d} is {b}, applied on the right as @ {bt}",
+                   n=c.n, a=na, b=nb, d=c.local(a), bt=transposed(nb)),
                  (c.g, " @ ", c.val_t(b)), c.grad @ np.swapaxes(b.data, -1, -2)),
             term(b, f"{transposed(na)} @ {c.up}",
-                 f"{c.n} = {na} @ {nb}: {c.local(b)} is {na}, applied on the left as {transposed(na)} @",
+                 T("{n} = {a} @ {b}: {d} is {a}, applied on the left as {at} @",
+                   n=c.n, a=na, b=nb, d=c.local(b), at=transposed(na)),
                  (c.val_t(a), " @ ", c.g), np.swapaxes(a.data, -1, -2) @ c.grad)]
 
 
@@ -230,7 +233,7 @@ def _(c):
 def _(c):
     a = c.a
     mask = Val((a.data > 0).astype(float), f"[{c.name(a)} > 0]")
-    return [term(a, f"{c.up} · [{c.name(a)} > 0]", f"{c.local(a)} = 1 where {c.name(a)} > 0, else 0",
+    return [term(a, f"{c.up} · [{c.name(a)} > 0]", T("{d} = 1 where {a} > 0, else 0", d=c.local(a), a=c.name(a)),
                  (c.g, " · ", mask), c.grad * (a.data > 0))]
 
 
@@ -263,27 +266,29 @@ def _(c):
     s, axis = c.node.data, c.fv.get("axis", -1)
     dot = (c.grad * s).sum(axis=axis, keepdims=True)
     return [term(c.a, f"{c.n} ⊙ ({c.up} − Σ {c.up} ⊙ {c.n})",
-                 f"{c.local(c.a)} is softmax's Jacobian, diag({c.n}) − {c.n}{c.n}ᵀ, applied to {c.up}",
+                 T("{d} is softmax's Jacobian, diag({n}) − {n}{n}ᵀ, applied to {up}",
+                   d=c.local(c.a), n=c.n, up=c.up),
                  (c.val(c.node), " ⊙ (", c.g, " − ", Val(dot, f"Σ {c.up} ⊙ {c.n}"), ")"),
                  s * (c.grad - dot))]
 
 
 @rule("sum")
 def _(c):
-    return [term(c.a, f"{c.up}, copied to every element", f"{c.local(c.a)}ᵢ = 1 for every element", (c.g,))]
+    return [term(c.a, T("{up}, copied to every element", up=c.up),
+                 T("{d}ᵢ = 1 for every element", d=c.local(c.a)), (c.g,))]
 
 
 @rule("mean")
 def _(c):
     count = c.a.data.size // max(c.node.data.size, 1)
-    return [term(c.a, f"{c.up} / {count}, copied to every element",
-                 f"{c.n} = (1/{count}) Σᵢ {c.name(c.a)}ᵢ, so {c.local(c.a)}ᵢ = 1/{count}: "
-                 f"each of the {count} terms counts 1/{count}", (c.g, f" / {count}"))]
+    return [term(c.a, T("{up} / {count}, copied to every element", up=c.up, count=count),
+                 T("{n} = (1/{count}) Σᵢ {a}ᵢ, so {d}ᵢ = 1/{count}: each of the {count} terms counts 1/{count}",
+                   n=c.n, a=c.name(c.a), d=c.local(c.a), count=count), (c.g, f" / {count}"))]
 
 
 @rule("transpose")
 def _(c):
-    return [term(c.a, f"({c.up})ᵀ", f"{c.n} = transpose({c.name(c.a)}): the gradient is transposed back",
+    return [term(c.a, f"({c.up})ᵀ", T("{n} = transpose({a}): the gradient is transposed back", n=c.n, a=c.name(c.a)),
                  ("transpose(", c.g, ")"),
                  np.swapaxes(c.grad, -1, -2) if c.grad.ndim >= 2 else c.grad)]
 
@@ -291,7 +296,8 @@ def _(c):
 @rule("reshape")
 def _(c):
     shape = "×".join(map(str, c.a.shape))
-    return [term(c.a, f"{c.up}, reshaped back to {shape}", "reshape only moves values: each gets its own back",
+    return [term(c.a, T("{up}, reshaped back to {shape}", up=c.up, shape=shape),
+                 T("reshape only moves values: each gets its own back"),
                  ("reshape(", c.g, f", {shape})"), c.grad.reshape(c.a.shape))]
 
 
@@ -299,9 +305,9 @@ def _(c):
 def _(c):
     parts, axis = _inputs(c.node, c.fv), c.fv.get("axis", 0)
     pieces = np.split(c.grad, np.cumsum([t.shape[axis] for t in parts])[:-1], axis=axis)
-    return [term(t, f"piece {i + 1} of {c.up}, cut along axis {axis}",
-                 f"{c.name(t)} is piece {i + 1} of {c.n}: it gets that piece of the gradient back",
-                 (Val(p, f"piece {i + 1}"),), p)
+    return [term(t, T("piece {i} of {up}, cut along axis {axis}", i=i + 1, up=c.up, axis=axis),
+                 T("{a} is piece {i} of {n}: it gets that piece of the gradient back", a=c.name(t), i=i + 1, n=c.n),
+                 (Val(p, T("piece {i}", i=i + 1)),), p)
             for i, (t, p) in enumerate(zip(parts, pieces))]
 
 
@@ -347,8 +353,9 @@ def backward_paths(node: cpu.Tensor, grad: np.ndarray,
             seen.append(child)
     if not seen:
         names = ", ".join(name_of(c) for c in operands(node))
-        return [PathStep(None, 0, ((f"no gradient flows: {names} "
-                                    f"{'is a constant' if len(node._prev) == 1 else 'are constants'}",),), None)]
+        text = ("no gradient flows: {names} is a constant" if len(node._prev) == 1
+                else "no gradient flows: {names} are constants")
+        return [PathStep(None, 0, ((T(text, names=names),),), None)]
     delta = {id(c): after[id(c)] - before[id(c)] for c in seen}
     slots = {id(c): sum(t[0] is c for t in terms) for c in seen}
     n = name_of(node)
@@ -382,13 +389,13 @@ def backward_paths(node: cpu.Tensor, grad: np.ndarray,
 
         total = after[cid] if last else running[cid] + contrib
         if last and slots[cid] > 1 and not np.allclose(sum(splits[cid]), delta[cid]):
-            eqs.append(("⚠ the engine added ", Val(delta[cid]), f" to {target}, not ")
+            eqs.append((T("⚠ the engine added "), Val(delta[cid]), T(" to {target}, not ", target=target))
                        + _plus(splits[cid]))
         if np.any(running[cid] != 0):
-            eqs.append((f"accumulated: {target} = ", Val(running[cid]), " + ", Val(contrib),
+            eqs.append((T("accumulated: ") + f"{target} = ", Val(running[cid]), " + ", Val(contrib),
                         " = ", Val(total, target)))
         else:
-            eqs.append((f"result: {target} = ", Val(total, target)))
+            eqs.append((T("result: ") + f"{target} = ", Val(total, target)))
         running[cid] = total
         out.append(PathStep(child, k, tuple(eqs), total))
     return out
