@@ -1,8 +1,9 @@
 # The deep-learning engine (dlcb) depends on NumPy alone.
 numpy
+-e .              # dlcb itself, so the examples and notebooks import it from any folder
 
 # Everything below is for teaching and tooling, never imported by dlcb.
 matplotlib        # plots in the exercise and research notebooks
 textual[syntax]   # math debugger (python -m learn.debugger); [syntax] colours the code
-jupyterlab        # runs the notebooks in exercises/ and research/
+jupyterlab        # runs the notebooks of DLCB-en/, DLCB-pt/ and DLCB-es/
 pytest            # runs the test suite in test/
