@@ -337,3 +337,11 @@ def test_tui_navigation_menu_and_editing():
             assert app.problem is None and "w.T @ x" in editor.text
 
     asyncio.run(run())
+
+
+def test_attention_row_becomes_a_weighted_average_of_the_values():
+    t = trace_example("07_attention")
+    n = _by_name(t)
+    w, V, ctx = n["weights"].data, n["V"].data, n["context"].data
+    assert np.isclose(w.sum(), 1.0) and np.allclose(ctx, w @ V)
+    assert any(line.startswith("context = weights · V") for s in t.steps for line in s.derivation)
