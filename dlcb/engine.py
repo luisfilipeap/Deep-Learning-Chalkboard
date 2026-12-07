@@ -1,29 +1,48 @@
-"""Tensor-based reverse-mode autodiff engine.
+"""dlcb.engine — the whole autograd engine, on one board.
 
-This module implements a NumPy-backed successor to micrograd's [1] scalar
-``Value`` class. A ``Tensor`` wraps an ``np.ndarray`` and records the operations
-applied to it so that gradients can be computed by reverse-mode automatic
-differentiation.
+    ┌────────────────────────────────────────────────────────────────┐
+    │   Tensor  =  a value (np.ndarray)                              │
+    │           +  how it was made   (_prev, _op)                    │
+    │           +  how to send the gradient back   (_backward)       │
+    └────────────────────────────────────────────────────────────────┘
 
-The core autograd machinery is identical in spirit to micrograd: the engine
-builds a computational graph, sorts it topologically, and calls each node's
-``_backward`` closure in reverse order. The main difference is that each node
-now stores a whole NumPy array rather than a single scalar value.
+Forward builds the graph, one node per op. Backward walks it in reverse:
 
-In micrograd, arithmetic is performed through Python-level scalar
-operations, and a vector or matrix computation would be represented as many
-small scalar nodes. In this tensor-based engine, operations such as elementwise
-multiplication, reductions, broadcasting, and matrix multiplication are
-represented as single graph nodes, while the underlying numerical computation
-is delegated to NumPy's optimized compiled backend.
+         forward  ──────────────────────────────────────────▶
+      w ──┐
+          ├──[ @ ]──▶ z ──[ sum ]──▶ out
+      x ──┘
+         ◀──────────────────────────────────────────  backward
+      w.grad, x.grad  ◀──  z.grad = ∂out/∂z  ◀──  out.grad = 1
 
-This makes the graph more compact and brings the implementation closer to the
-design of real deep learning frameworks, where graph nodes usually represent
-tensor operations rather than individual scalar operations. 
+micrograd [1] did this for single numbers; dlcb does it for whole arrays:
 
-References:
+      micrograd: one node per NUMBER           dlcb: one node per ARRAY
+
+      a 2×2 @ 2×2 matmul =                     a 2×2 @ 2×2 matmul =
+      ○ ○ ○ ○ ○ ○ ○ ○   8 multiplies           ┌───────┐
+       ╲│ ╱ ╲│ ╱ ...    4 additions            │ [ @ ] │  1 node
+        ○     ○        12 scalar nodes         └───────┘  NumPy runs the loops
+
+* Same machinery as micrograd: build the graph, sort it topologically, call
+  every node's ``_backward`` in reverse.
+* What changes: a node holds an ``np.ndarray``, and the arithmetic runs in
+  NumPy's compiled code, not in Python loops.
+* That is how real frameworks are built: nodes are tensor ops, not scalars.
+
+Map of this file
+----------------
+
+      default_dtype ............. precision of new tensors
+      reset_flops / flop_count .. how much arithmetic a run really does
+      set_seed .................. one seed for the whole project
+      _expand_reduced ........... gradients of sum / mean / var / max
+      no_grad ................... a forward pass without a graph
+      Tensor .................... the node: every op and its backward rule
+      zeros / ones / randn / cat  constructors and joining
+
+References
 ----------
-
 [1] https://github.com/karpathy/micrograd
 """
 
@@ -37,44 +56,59 @@ import numpy as np
 ArrayLike = Union["Tensor", np.ndarray, float, int]
 Axis = Optional[Union[int, Tuple[int, ...]]]
 
-# The engine uses ``default_dtype`` to control the numerical precision used
-# internally by new tensors. By default, this is usually set to ``np.float64``
-# because it gives better numerical stability, especially for finite-difference
-# gradient checks. Gradient checking is sensitive to very small perturbations,
-# so lower precision types may introduce round-off errors that make a correct
-# backward rule look wrong.
+# ═══════════════════════════════════════════════════════════════════════════ #
+#  PRECISION                                                                  #
+# ═══════════════════════════════════════════════════════════════════════════ #
 #
-# The precision can be changed globally by modifying ``engine.default_dtype``:
+#   default_dtype  →  the element type of every new tensor that is not
+#                     already a float array
 #
-#     import numpy as np
-#     import dlcb.engine as engine
+#       float64  ████████████████  ~16 digits   gradient checks pass (default)
+#       float32  ████████           ~7 digits   half the memory, faster
+#       float16  ████               ~3 digits   overflows past 65 504
 #
-#     engine.default_dtype = np.float32
+#   * Why float64 by default: a finite-difference gradient check divides a
+#     tiny difference by a tiny step. In low precision the round-off alone
+#     makes a correct backward rule look wrong.
+#   * Clarity and reliability first, speed second: this is a teaching engine.
+#   * Change it for the whole library:
 #
-# Common NumPy floating-point options are: np.float16, np.float32, mp.float64
-# In this educational implementation, the default favors clarity and numerical
-# reliability over speed.
+#         import dlcb.engine as engine
+#         engine.default_dtype = np.float32
+#
+#   * Exotic types (float8, …) can work too, with a dtype object from a
+#     package such as ``ml_dtypes``.
 
-default_dtype: np.dtype = np.float64 
-
-# Exotic data types such as float8 could also work if you supply a dtype object from
-# a package like ``ml_dtypes``.
+default_dtype: np.dtype = np.float64
 
 
-# --------------------------------------------------------------------------- #
-# Floating-point-operation (FLOP) counter
-# --------------------------------------------------------------------------- #
-# A single global tally of the floating-point operations the engine executes, so
-# a training loop can report the compute it actually performs (see
-# ``exercises/q01_binary_classification.ipynb``). It is instrumented in two places:
-# the *forward* cost of every op is added in ``Tensor.__init__`` (derived from the
-# op label and the output size), and the *matmul backward* — the dominant cost of
-# the backward pass — is added inside ``__matmul__``. Conventions: a matmul counts
-# ``2 * output_elements * shared_dim`` (one multiply + one add per MAC); an
-# elementwise op counts one FLOP per output element; pure data movement
-# (reshape / transpose / cat / indexing) counts zero. So the tally is *exact* for
-# the matmuls that dominate and approximate for the cheap ops. Wrap the work you
-# want to measure between ``reset_flops()`` and ``flop_count()``.
+# ═══════════════════════════════════════════════════════════════════════════ #
+#  FLOP COUNTER: how much arithmetic did that really cost?                    #
+# ═══════════════════════════════════════════════════════════════════════════ #
+#
+#       reset_flops()  ──▶  … a training step …  ──▶  flop_count()
+#
+#   One global tally (reported by exercises/q01_binary_classification.ipynb).
+#   Counted in two places:
+#
+#       forward   →  Tensor.__init__   every op, from its label and output size
+#       backward  →  __matmul__ only   the cost that dominates the backward pass
+#
+#   The conventions:
+#
+#               k                  n                  n
+#             ┌───┐             ┌─────┐            ┌─────┐
+#           m │ A │    @      k │  B  │    =     m │  C  │
+#             └───┘             └─────┘            └─────┘
+#
+#       each of the m·n entries of C = k multiplies + k adds
+#       ⇒  A @ B costs  2·m·n·k  FLOPs            (exact)
+#
+#       elementwise  (+, *, exp, …)      1 FLOP per output element
+#       reshape / transpose / cat / [ ]  0 FLOPs: the data only moves
+#
+#   ⇒ exact where it matters (the matmuls), approximate for the cheap ops.
+
 _flop_count: int = 0
 
 
@@ -85,7 +119,7 @@ def reset_flops() -> None:
 
 
 def flop_count() -> int:
-    """Return the number of FLOPs counted since the last ``reset_flops()``."""
+    """The FLOPs counted since the last ``reset_flops()``."""
     return _flop_count
 
 
@@ -94,77 +128,77 @@ def _add_flops(n: int) -> None:
     _flop_count += int(n)
 
 
-# Ops that only move or compare data — no floating-point arithmetic to tally.
+# Ops that only move or compare data: nothing to tally.
 _ZERO_FLOP_OPS = frozenset({"reshape", "transpose", "getitem", "cat", "max"})
 
 
 def _forward_flops(op: str, out_data: np.ndarray, children) -> int:
-    """FLOPs of one forward op, from its label, output size and (ordered) operands."""
+    """FLOPs of one forward op, from its label, its output and its (ordered) operands."""
     if not op:
-        return 0                                   # a leaf tensor: nothing computed
+        return 0                                   # a leaf: nothing was computed
     n = out_data.size
-    if op == "@":                                  # 2 * out_elements * shared inner dim
+    if op == "@":                                  # 2 · out_elements · shared dim k
         return 2 * n * children[0].data.shape[-1]
     if op in _ZERO_FLOP_OPS:
         return 0
-    if op in ("sum", "mean", "var"):               # one read/add per input element
+    if op in ("sum", "mean", "var"):               # one add per INPUT element
         return children[0].data.size if children else n
     if op == "softmax":                            # exp + sum + divide, roughly
         return 3 * n
-    if op == "gelu":                               # several mul/add/tanh per element
+    if op == "gelu":                               # several mul/add + a tanh each
         return 8 * n
-    return n                                       # elementwise: +, *, **k, exp, log, ...
+    return n                                       # elementwise: +, *, **k, exp, log, …
 
 
 def set_seed(seed: int) -> None:
-    """Seed the single, library-wide NumPy random number generator.
+    """One seed for the whole project.
 
-    All randomness in the project — parameter initialization, dataset
-    shuffling, token masking, dropout, and negative sampling — flows through
-    NumPy's *global* random state (the ``np.random.*`` functions, which is also
-    what ``randn`` below uses). Seeding that one source therefore makes the
-    whole experiment reproducible. Centralizing these sources of randomness
-    makes experiments easier to reproduce and helps researchers compare model
-    variants under more controlled conditions.
+    Every random draw in dlcb goes through NumPy's *global* generator:
 
-    As discussed by Pham et al. [2] and Chen et al. [3], the interaction between
-    software-level randomness and hardware-level** nondeterminism, using regular
-    Deep Learning frameworks, makes it difficult to determine whether an observed
-    performance change was caused by a proposed architectural or algorithmic 
-    modification or merely by uncontrolled experimental variation. Centralizing 
-    the explicit sources of randomness in a single NumPy generator therefore helps
-    researchers conduct more controlled comparisons during early prototyping. 
-    
-    **GPUs are widely used for deep learning training because their large number of 
-    processing cores enables substantial parallelism. However, this parallel execution 
-    can also introduce nondeterminism in floating-point computations. Floating-point 
-    operations are affected by rounding and are not mathematically associative in 
-    finite precision; therefore, different execution or reduction orders may lead to
-    small numerical differences across runs [2, 4].
+        set_seed(0) ──▶ np.random ──┬──▶ parameter initialisation (randn)
+                                    ├──▶ dataset shuffling
+                                    ├──▶ token masking
+                                    ├──▶ dropout
+                                    └──▶ negative sampling
 
+    so one call makes the whole experiment repeat exactly.
 
-    Parameters
-    ----------
-    seed:
-        Integer used to initialize NumPy's pseudo-random number generator.
-        Reusing the same seed reproduces the same random sequence, provided
-        that random operations are executed in the same order.
+    Why it matters
+    --------------
+    * Your score moved. Was it your new idea, or just another random draw?
+      In regular deep learning frameworks that is hard to tell [2, 3].
+    * On GPUs, thousands of cores add numbers in whatever order they finish,
+      and floating-point addition is not associative [2, 4]:
+
+          (1e16 + -1e16) + 1  =  1
+           1e16 + (-1e16 + 1) =  0        ← the 1 is lost in rounding
+
+      so the same seed can still give slightly different runs.
+    * Here: one CPU, one NumPy generator, one order of operations
+      ⇒ same seed, same numbers. Comparisons between model variants are
+      controlled, which is what early prototyping needs.
 
     How to use it
     -------------
-    Call it **once, at the very start**, before creating any tensors or data;
+    Once, at the very start, before any tensor or data is made::
 
         import dlcb
         dlcb.set_seed(0)        # same seed -> identical run every time
         x = dlcb.randn(3, 4)    # reproducible
 
-    Call ``set_seed`` again with another value for a different but equally
-    repeatable run; omit it entirely for a fresh random run.
+    * Another seed: a different run, just as repeatable.
+    * No call at all: a fresh random run.
+    * The sequence repeats only if the random calls happen in the same order.
+
+    Parameters
+    ----------
+    seed : int
+        Seed of NumPy's pseudo-random number generator.
 
     Returns
     -------
     None
-        The seed is applied to NumPy's global random state in place.
+        NumPy's global random state is set in place.
 
     References
     ----------
@@ -174,89 +208,72 @@ def set_seed(seed: int) -> None:
         the 35th IEEE/ACM International Conference on Automated Software
         Engineering, pp. 771–783, 2020.
     [3] B. Chen, M. Wen, Y. Shi, D. Lin, G. K. Rajbahadur, and Z. M. Jiang,
-        “Towards Training Reproducible Deep Learning Models,”
+        "Towards Training Reproducible Deep Learning Models,"
         Proceedings of the 44th International Conference on Software Engineering,
         2022.
-    [4] David Goldberg. 1991. What Every Computer Scientist Should Know About
-        Floating-Point Arithmetic. ACM Comput. Surv. 23, 1 (1991), 5–48
-
-
+    [4] D. Goldberg, "What Every Computer Scientist Should Know About
+        Floating-Point Arithmetic," ACM Computing Surveys 23(1), pp. 5–48, 1991.
     """
     np.random.seed(seed)
 
 
-
 def _expand_reduced(grad: np.ndarray, axis: Axis, keepdims: bool, target_shape: Tuple[int, ...]) -> np.ndarray:
+    """Send a reduction's gradient back to the shape it came from.
 
-    """Expand a reduction's upstream gradient back to the input shape.
+    A reduction (sum, mean, var, max) makes an array SMALLER. Its gradient
+    arrives with the small shape and must leave with the big one.
 
-    Consider the gradient of ``(w.T @ x).sum()``. Let ``z = w.T @ x`` be an array
-    with shape ``(2, 3)`` (e.g. ``w`` is ``(2, 2)`` and ``x`` is ``(2, 3)``), and
-    let ``out = z.sum()`` be a scalar:
+    Full reduction: ``out = z.sum()``
+    ---------------------------------
 
-        z = w.T @ x = [ z00  z01  z02 ]    out = z.sum()
-                      [ z10  z11  z12 ]
+        forward: shrink                       backward: expand
 
-        out = z00 + z01 + z02 + z10 + z11 + z12 
+          z (2×3)                               ∂out/∂z (2×3)
+        ┌─────────────┐                       ┌─────────────┐
+        │ z00 z01 z02 │ ──sum──▶ out    g ──▶ │  g   g   g  │
+        │ z10 z11 z12 │                       │  g   g   g  │
+        └─────────────┘                       └─────────────┘
 
-    Because ``out`` is the sum of every element of ``z``, each element has local
-    derivative:
+    * out = z00 + z01 + … + z12, so ∂out/∂z_ij = 1 for every entry.
+    * Each entry receives the upstream gradient g unchanged (g = 1 when
+      ``out.backward()`` starts here).
+    * The copy is NumPy broadcasting [5]: ``np.broadcast_to(g, (2, 3))``.
 
-        d out / d z_ij = 1.
+    Partial reduction: ``out = z.sum(axis=1)``
+    ------------------------------------------
 
-    When ``out.backward()`` is called, the engine populates ``out.grad`` with the
-    upstream gradient. See ``Tensor.sum`` for the derivative rule used to compute
-    ``d out / d z`` when ``out = z.sum()``. 
-    
-    To obtain the gradient with respect to ``z``, this scalar
-    must be expanded to the same shape as ``z``. Since every element of ``z`` has
-    local derivative 1, the upstream gradient is repeated across all positions
-    using NumPy broadcasting [5]. For an upstream gradient equal to 1:
+        grad (2,)  ──expand_dims──▶  (2, 1)  ──broadcast_to──▶  (2, 3)
 
-        np.broadcast_to(grad, (2, 3)) = [ 1  1  1 ]
-                                        [ 1  1  1 ]
+         [g0]                        [g0]                       [g0 g0 g0]
+         [g1]                        [g1]                       [g1 g1 g1]
 
-    More generally, if the upstream scalar were ``g``, every element would receive
-    ``g``.
+    * Step 1 puts the reduced axis back, as size 1: now it lines up with z.
+    * Step 2 stretches it: each row of z gets its own row's gradient.
 
-    This is a full reduction because ``axis is None``. No reduced axes need to be
-    reinserted before broadcasting the scalar to the original input shape.
+    The ``keepdims`` switch
+    -----------------------
 
-    For a partial reduction, the removed dimensions must first be restored. For
-    example, ``z.sum(axis=1)`` collapses the three columns and produces an output
-    with shape ``(2,)``. Its upstream gradient also has shape ``(2,)``. Before it
-    can be broadcast to ``z``'s shape, axis 1 is reinserted with
-    ``np.expand_dims``, producing shape ``(2, 1)``:
+        z.sum(axis=1)                 → (2,)    step 1 needed
+        z.sum(axis=1, keepdims=True)  → (2, 1)  already aligned: skip step 1
+        z.sum()                       → ()      a scalar broadcasts anywhere
 
-        grad.shape                         -> (2,)
-        np.expand_dims(grad, axis=1)       -> (2, 1)
-        np.broadcast_to(grad, (2, 3))      -> (2, 3)
-
-    This restores the gradient shape required by the input of the reduction.
-
-    The ``keepdims`` flag decides whether that first step is needed. With
-    ``keepdims=True`` the reduced axis is *kept* as a size-1 dimension (e.g.
-    ``z.sum(axis=1, keepdims=True)`` already has shape ``(2, 1)``), so the
-    gradient is already aligned with the input and ``np.expand_dims`` is skipped
-    — only the broadcast runs. The reinsertion therefore happens exactly when an
-    axis was reduced *and* dropped, i.e. ``axis is not None and not keepdims``.
+    * Rule: re-insert the axes  ⇔  ``axis is not None and not keepdims``.
 
     Parameters
     ----------
     grad : np.ndarray
-        Upstream gradient, carrying the reduction's (smaller) output shape.
+        Upstream gradient, with the reduction's (smaller) output shape.
     axis : int, tuple of int, or None
-        Axis/axes that were reduced; ``None`` means a full reduction.
+        The axes that were reduced; ``None`` means all of them.
     keepdims : bool
-        Whether the reduction kept the reduced axes as size-1 dimensions.
+        Whether the reduction kept them as size-1 axes.
     target_shape : tuple of int
-        Shape of the reduction's input — the shape to expand the gradient to.
+        The reduction's input shape: where the gradient must go back to.
 
     Returns
     -------
     np.ndarray
-        ``grad`` expanded (re-inserted if needed, then broadcast) to
-        ``target_shape``.
+        ``grad`` re-aligned (if needed) and broadcast to ``target_shape``.
 
     References
     ----------
@@ -264,10 +281,9 @@ def _expand_reduced(grad: np.ndarray, axis: Axis, keepdims: bool, target_shape: 
     https://numpy.org/devdocs/user/basics.broadcasting.html
     """
     if axis is not None and not keepdims:
-        # Put the removed axes back as size-1 so the array re-aligns with target.
+        # step 1: the dropped axes come back as size 1   (2,) -> (2, 1)
         grad = np.expand_dims(grad, axis)
-    # Stretch the size-1 axes up to the full input shape (copy across the
-    # elements that were collapsed into each output entry).
+    # step 2: stretch the size-1 axes to the input shape (2, 1) -> (2, 3)
     return np.broadcast_to(grad, target_shape)
 
 
@@ -275,29 +291,36 @@ def _no_backward() -> None:
     """The ``_backward`` of a leaf, and of every node once its graph is freed."""
 
 
-# Whether ops record the graph. Switched off by ``no_grad`` for forward passes
-# that will never be differentiated (evaluation, prediction).
+# ═══════════════════════════════════════════════════════════════════════════ #
+#  NO_GRAD: a forward pass that will never be differentiated                  #
+# ═══════════════════════════════════════════════════════════════════════════ #
+# True: every op records its node in the graph. no_grad switches it off for
+# evaluation and prediction.
 _grad_enabled: bool = True
 
 
 class no_grad:
-    """Context manager: run ops without building a graph, as ``torch.no_grad``.
+    """Run ops without building a graph, as ``torch.no_grad``.
 
-    Inside ``with no_grad():`` every op result is a plain constant: it records
-    no children and keeps no ``_backward`` closure, so it can never be
-    differentiated — and it is freed the moment it is no longer referenced.
+        recorded node                       inside  with no_grad():
 
-    Why it matters: a recorded node sits in a reference cycle
-    (``out -> out._backward -> out``, see ``Tensor.backward``). ``backward()``
-    breaks those cycles, but a forward pass that is never followed by a
-    backward — measuring accuracy, predicting — would leave every one of them
-    for the cyclic garbage collector, and a CNN's activations pile up by
-    gigabytes. Use it for every evaluation::
+          out ──▶ out._backward               out   a plain constant
+           ▲            │                           · no parents
+           └────────────┘                           · no _backward
+         a reference cycle                          · freed as soon as
+         ⇒ only the cyclic GC frees it,               nothing points to it
+           and it runs late
 
-        with no_grad():
-            logits = model(cpu.Tensor(images))
+    * ``backward()`` breaks those cycles (see ``Tensor.backward``).
+    * A forward with NO backward (accuracy, prediction) would leave every
+      cycle for the garbage collector, and a CNN's activations pile up by
+      gigabytes.
+    * So wrap every evaluation::
 
-    FLOPs are still counted: the arithmetic is the same.
+          with no_grad():
+              logits = model(cpu.Tensor(images))
+
+    * FLOPs are still counted: the arithmetic is the same.
     """
 
     def __enter__(self) -> "no_grad":
@@ -317,162 +340,73 @@ def is_grad_enabled() -> bool:
 
 
 class Tensor:
-    """An n-dimensional array node in the autograd computational graph.
+    """A node of the computational graph: an array that remembers where it came from.
 
-    For an accessible introduction to computational graphs, see Andrew Ng's
-    explanation here: https://youtu.be/hCP1vGoCdYU?si=DvIRDH0MucRckYcU 
-    
-    A ``Tensor`` stores both a numerical value and the information required to
-    propagate gradients through the operation that created it. Tensors may be
-    leaf nodes, such as model parameters and inputs, or intermediate nodes
-    produced by arithmetic operations.
+    A gentle introduction to computational graphs, by Andrew Ng:
+    https://youtu.be/hCP1vGoCdYU?si=DvIRDH0MucRckYcU
 
-    Consider the expression:
+    One example, start to finish:  ``out = (w.T @ x).sum()``
+    --------------------------------------------------------
 
-        out = (w.T @ x).sum()
+        w (2×2)   x (2×3)
+            ╲       ╱
+           [  wᵀ @ x  ]   z (2×3)      @ is the MATRIX product, not *:
+                │                      (m×k) @ (k×n) → (m×n)
+             [ sum ]
+                │
+               out  (a scalar)
 
-    where ``@`` is **matrix multiplication** — the linear-algebra row-by-column
-    product, *not* the elementwise ``*`` — and ``wᵀ`` is the transpose of ``w``.
-    The ``wᵀ @ x`` form is the usual way to write a linear layer. (For matrices
-    ``A`` and ``B``, ``A @ B`` requires the inner dimensions to match:
-    ``(m, k) @ (k, n) -> (m, n)``.) With ``w`` of shape ``(2, 2)`` and ``x`` of
-    shape ``(2, 3)``, ``z = wᵀ @ x`` has shape ``(2, 3)``. The engine constructs
-    the following computational graph:
+    The engine draws it the way the ``learn`` debugger does, output on top:
 
-        ● out          (sum -> scalar)
-        └─ ● z          (@ -> shape (2, 3))
+        ● out          (sum → scalar)
+        └─ ● z          (@ → shape (2, 3))
            ├─ ● w
            └─ ● x
 
-    Here, ``z = wᵀ @ x`` is an intermediate ``Tensor`` whose parent nodes are
-    ``w`` and ``x``. The scalar ``out`` is another ``Tensor``, created by
-    reducing all elements of ``z``.
+    Backward, one node at a time, from the top:
 
-    When ``out.backward()`` is called, the engine seeds ``out.grad`` with 1,
-    corresponding to:
+        1.  out.grad = 1                       ∂out/∂out = 1
+        2.  sum:  z.grad = 1 everywhere        (_expand_reduced)
+        3.  @:    x.grad += w @ z.grad         ∂out/∂x
+                  w.grad += x @ z.gradᵀ        ∂out/∂w
 
-        d out / d out = 1
+    * Step 3 is the chain rule:  ∂out/∂x = (∂out/∂z)·(∂z/∂x), and ∂z/∂x is w.
+    * The order of the factors is the one that makes the shapes fit.
+    * Each op keeps its own rule: ``Tensor.__matmul__``, ``Tensor.sum``, …
 
-    It then traverses the graph in reverse topological order. The ``sum`` node
-    uses ``_expand_reduced`` to restore the reduced dimensions and broadcast its
-    upstream gradient back to ``z.shape``. The matmul node then applies the
-    chain rule: each input's gradient is the upstream gradient ``d out / d z``
-    times that input's local slope of ``z``:
+    Why ``+=`` and never ``=``: one tensor, many paths
+    -------------------------------------------------
 
-        d out / d x = (d out / d z) · (d z / d x),   with   d z / d x = w
-        d out / d w = (d out / d z) · (d z / d w),   with   d z / d w = x
+        out = x**2 + 3*x
 
-    Written so the matrix shapes line up, those products are:
+        ● out          (+)
+        ├─ ● x²         (**2)
+        │  └─ ● x
+        └─ ● 3·x        (*)
+           └─ ● x       ↑ the same x
 
-        d out / d x = w @ (d out / d z)
-        d out / d w = x @ (d out / d z).T
+        path 1:  x.grad += 2x        ┐
+        path 2:  x.grad += 3         ┘  x.grad = 2x + 3  ✓
 
-    The backward (derivative) rule for each operation lives in its own method:
-    see ``Tensor.__matmul__`` for the matrix multiplication and ``Tensor.sum``
-    for the sum.
+    * With ``=``, the second path would erase the first.
+    * The sum rule of calculus: add the contributions of every path.
 
-    The resulting gradients are accumulated in ``x.grad`` and ``w.grad``.
-    Gradient accumulation is necessary because the same tensor may contribute
-    to the final output through more than one path in the graph.
+    What a Tensor holds
+    -------------------
 
-    Attributes
-    ----------
-    data : np.ndarray
-        Numerical value computed. For example, the ``data`` stored by ``z`` in
-        ``z = w.T @ x`` is the matrix product of ``w.data.T`` and ``x.data``.
+        Tensor
+        ├─ data           np.ndarray   the value            z.data = w.dataᵀ @ x.data
+        ├─ grad           np.ndarray   ∂out/∂(this)         same shape and dtype as data;
+        │                                                   starts at 0, accumulates
+        ├─ requires_grad  bool         False → a constant in the backward pass
+        ├─ _prev          set          the parents          z._prev = {w, x}; empty for a leaf
+        ├─ _op            str          "+", "*", "@", "sum" … for the debugger's drawings
+        └─ _backward      closure      the op's local rule: takes self.grad (= ∂out/∂self),
+                                       multiplies by the local derivatives, and adds the
+                                       result into the parents' grads
 
-    grad : np.ndarray
-        Gradient of the final scalar output, ``out``, with respect to this
-        tensor's ``data``. It has the same shape as ``data`` and is initialized
-        to zeros.
-
-        Gradient contributions are accumulated with addition rather than
-        overwritten because the same tensor may influence ``out`` through
-        multiple paths in the computational graph. For example, consider:
-
-            out = x**2 + 3 * x
-
-        The tensor ``x`` contributes to ``out`` through two paths. Drawing the
-        graph the way the ``learn`` walkthroughs do (output on top, operands
-        hanging below), ``x`` is reached twice — once under each path:
-
-            ● out          (the + node)
-            ├─ ● x²         (the **2 node)
-            │  └─ ● x
-            └─ ● 3·x        (the * node)
-               └─ ● x       ⤴ (the same x as above)
-
-        By the sum rule, the total derivative with respect to ``x`` is the sum
-        of the derivative contributions from both paths:
-
-            d out / d x = d(x**2) / d x + d(3x) / d x
-                        = 2x + 3
-
-        During the backward pass, each path therefore adds its contribution to
-        ``x.grad``:
-
-            x.grad += 2 * x.data
-            x.grad += 3
-
-        If gradients were overwritten instead of accumulated, the contribution
-        from one path would replace the contribution from the other. Accumulation
-        ensures that ``x.grad`` stores the complete derivative obtained from all
-        paths connecting ``x`` to ``out``.
-
-
-    requires_grad : bool
-        Whether this tensor should accumulate gradients. When ``False``, the
-        tensor is treated as a constant during the backward pass.
-
-    _backward : Callable[[], None]
-        Closure containing the local derivative rule for the operation that
-        created this tensor.
-
-        The gradient stored in this tensor is the upstream gradient received from
-        the next operation in the computational graph. In other words, if this
-        tensor is ``z``, then ``self.grad`` represents:
-
-            d out / d z
-
-        where ``out`` is the final scalar output. The closure combines this
-        upstream gradient with the local derivatives of the operation that created
-        ``z`` and accumulates the resulting contributions into the parent tensors.
-
-        For example, consider:
-
-            z = w.T @ x
-
-        In the closure stored in ``z._backward``, ``self`` refers to ``z``.
-        Therefore:
-
-            self.grad == z.grad == d out / d z
-
-        Applying the chain rule gives:
-
-            d out / d x = (d z / d x) @ (d out / d z)
-            d out / d w = (d z / d w) @ (d out / d z)
-
-        For compatible vector and matrix shapes, the closure conceptually performs:
-
-            x.grad += w.data @ z.grad
-            w.grad += np.outer(x.data, z.grad)
-
-        Thus, ``z.grad`` controls how strongly the local derivatives of the
-        matrix-multiplication operation contribute to the gradients of ``x`` and
-        ``w``. These contributions are accumulated because the same parent tensor
-        may influence the final output through multiple paths.
-
-
-
-    _prev : set[Tensor]
-        Parent tensors used to create this tensor. For ``z = wᵀ @ x``,
-        ``z._prev`` contains ``w`` and ``x``. Leaf tensors normally have no
-        parents.
-
-    _op : str
-        Human-readable label for the operation that created this tensor, such
-        as ``"*"``, ``"+"``, ``"@"``, or ``"sum"``. It is used for debugging and
-        computational-graph visualization.
+    Inside ``z._backward``, ``self`` is z, so ``self.grad`` is ∂out/∂z: the
+    gradient that arrived from above. The closure only adds the local part.
     """
 
     def __init__(
@@ -483,19 +417,17 @@ class Tensor:
         requires_grad: bool = True,
         dtype: Optional[np.dtype] = None,
     ) -> None:
-        # If the input is already a Tensor, extract only its numerical data.
-        # This avoids wrapping a Tensor inside another Tensor.
+        # A Tensor passed in: keep its numbers, never a Tensor inside a Tensor.
         if isinstance(data, Tensor):
             data = data.data
 
-        # Store the numerical value of this node as a NumPy array. The element
-        # type is flexible so the engine can run in float64/32/16/... :
-        #   * an explicit ``dtype`` always wins;
-        #   * otherwise a float array is kept as-is, so the precision chosen
-        #     for the leaves propagates through every op result unchanged;
-        #   * anything else (Python lists/scalars, integer arrays) adopts the
-        #     library-wide ``default_dtype`` (float64 by default, which keeps
-        #     numerical gradient checks stable).
+        # The element type, in order of priority:
+        #
+        #   explicit dtype=…            → always wins
+        #   already a float array       → kept as is: the leaves' precision
+        #                                 flows through every op unchanged
+        #   anything else (lists,       → default_dtype (float64 unless changed)
+        #   Python numbers, int arrays)
         if dtype is not None:
             self.data: np.ndarray = np.asarray(data, dtype=dtype)
         elif isinstance(data, np.ndarray) and np.issubdtype(data.dtype, np.floating):
@@ -503,86 +435,99 @@ class Tensor:
         else:
             self.data = np.asarray(data, dtype=default_dtype)
 
-        # The gradient mirrors data's shape AND dtype, so precision is uniform.
+        # The gradient mirrors data: same shape, same dtype, starts at zero.
         self.grad: np.ndarray = np.zeros_like(self.data)
         self.requires_grad: bool = requires_grad
         self._backward: Callable[[], None] = lambda: None
-        # ``_children`` are the tensors this one was built from; storing them as
-        # ``_prev`` is what records the *edges* of the computational graph. Each
-        # op (``__add__``, ``__matmul__``, ``cat``, ...) passes its operands here,
-        # so the graph is assembled incrementally as the forward pass runs. Leaf
-        # tensors pass nothing, so ``_prev`` stays empty and a backward traversal
-        # stops there.
+        # The EDGES of the graph are recorded here:
+        #
+        #     out = a + b   →   Tensor(…, _children=(a, b))   →   out._prev = {a, b}
+        #
+        #           a ──┐
+        #               ├──▶ out          a leaf passes nothing: _prev is empty,
+        #           b ──┘                 and that is where backward stops
+        #
+        # Every op passes its operands, so the graph grows as the forward runs.
         self._prev: set = set(_children)
         self._op: str = _op
 
-        # Tally this op's forward FLOPs into the global counter (0 for leaves and
-        # pure data-movement ops). ``_children`` is still ordered here, which the
-        # matmul cost needs (its inner dimension comes from the first operand).
+        # Count this op's forward FLOPs (0 for leaves and data movement).
+        # ``_children`` is still ordered here: the matmul cost needs its first operand.
         _add_flops(_forward_flops(_op, self.data, tuple(_children)))
 
-        # Under ``no_grad`` an op result is a constant: no edges, no gradient.
+        # Under no_grad an op's result is a constant: no edges, no gradient.
         if self._prev and not _grad_enabled:
             self._prev = set()
             self.requires_grad = False
 
-    # ------------------------------------------------------------------ #
-    # Internal helpers
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Internal helpers                                                   #
+    # ══════════════════════════════════════════════════════════════════ #
     def _set_backward(self, fn: Callable[[], None]) -> None:
-        """Attach an op's backward closure — unless the node records no graph.
+        """Attach an op's backward rule, unless the node records no graph.
 
-        Under ``no_grad`` the node has no children, and storing the closure
-        would only create the ``out -> _backward -> out`` cycle for nothing.
+        * Under ``no_grad`` the node has no parents: the closure would have
+          nothing to do and would only create the ``out → _backward → out``
+          cycle.
         """
         if self._prev:
             self._backward = fn
 
     @staticmethod
     def _as_tensor(x: ArrayLike) -> "Tensor":
-        """Wrap a raw value as a non-grad constant tensor (or pass through)."""
+        """A raw number or array becomes a constant tensor; a Tensor passes through."""
         return x if isinstance(x, Tensor) else Tensor(x, requires_grad=False)
 
-    # ------------------------------------------------------------------ #
-    # Convenience properties
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Shape at a glance                                                  #
+    # ══════════════════════════════════════════════════════════════════ #
     @property
     def shape(self) -> Tuple[int, ...]:
-        """Shape of the underlying array."""
+        """Shape of the array."""
         return self.data.shape
 
     @property
     def ndim(self) -> int:
-        """Number of dimensions."""
+        """Number of axes."""
         return self.data.ndim
 
     @property
     def T(self) -> "Tensor":
-        """Transpose of the last two axes (matrix transpose)."""
+        """Swap the last two axes: the matrix transpose, also on a batch of matrices.
+
+            (b, m, n)  ──.T──▶  (b, n, m)        a 1-D tensor is returned as is
+        """
         if self.data.ndim < 2:
             return self
         axes = list(range(self.data.ndim))
         axes[-1], axes[-2] = axes[-2], axes[-1]
         return self.transpose(*axes)
 
-    # ------------------------------------------------------------------ #
-    # Elementwise binary ops
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Elementwise binary ops                                             #
+    #                                                                     #
+    #  Every op below has the same three parts:                           #
+    #                                                                     #
+    #    1. out = Tensor(value, _children=(operands), _op=label)          #
+    #    2. def _backward(): parent.grad += local derivative · out.grad   #
+    #    3. out._set_backward(_backward)                                  #
+    # ══════════════════════════════════════════════════════════════════ #
     def __add__(self, other: ArrayLike) -> "Tensor":
-        """Elementwise addition with broadcasting.
+        """``a + b``, elementwise, with broadcasting.
 
-        Backward: d out/d self = 1 and d out/d other = 1, so each parent just
-        receives ``out.grad`` (``_unbroadcast`` undoes any broadcasting).
+            a ──┐                    ∂out/∂a = 1       a.grad += out.grad
+                ├──[ + ]──▶ out
+            b ──┘                    ∂out/∂b = 1       b.grad += out.grad
+
+        * Addition copies the gradient to both sides, unchanged: a "distributor".
+        * If ``b`` was broadcast (a bias row added to every example),
+          ``_unbroadcast`` sums its copies back.
         """
         other = self._as_tensor(other)
         out = Tensor(
             data=self.data + other.data,
-            # ``_children`` are the operands this op consumed. The constructor
-            # stores them as ``out._prev`` (see ``Tensor.__init__``), and *that*
-            # is what builds the computational graph: passing ``(self, other)``
-            # here is the edge "out was produced from self and other". Leaves
-            # (tensors you create directly) pass nothing, so their ``_prev`` is
-            # empty — which is exactly where a backward traversal stops.
+            # The operands this op consumed: stored as out._prev, this IS the
+            # graph edge "out was made from self and other".
             _children=(self, other),
             _op="+",
             requires_grad=self.requires_grad or other.requires_grad,
@@ -598,15 +543,19 @@ class Tensor:
         return out
 
     def __mul__(self, other: ArrayLike) -> "Tensor":
-        """Elementwise multiplication with broadcasting.
+        """``a * b``, elementwise, with broadcasting.
 
-        Backward: d out/d self = other and d out/d other = self, i.e.
-        ``self.grad += other * out.grad`` and ``other.grad += self * out.grad``.
+            a ──┐                    ∂out/∂a = b       a.grad += b · out.grad
+                ├──[ * ]──▶ out
+            b ──┘                    ∂out/∂b = a       b.grad += a · out.grad
+
+        * Multiplication SWAPS: each side's gradient is scaled by the other side.
+        * A big ``a`` makes ``b`` matter more, and vice versa.
         """
         other = self._as_tensor(other)
         out = Tensor(
             data=self.data * other.data,
-            _children=(self, other),   # recorded as out._prev -> wires out into the graph
+            _children=(self, other),
             _op="*",
             requires_grad=self.requires_grad or other.requires_grad,
         )
@@ -621,15 +570,17 @@ class Tensor:
         return out
 
     def __pow__(self, other: Union[int, float]) -> "Tensor":
-        """Elementwise power by a constant exponent.
+        """``a ** n``, elementwise, for a constant exponent n.
 
-        Backward: for ``out = self ** n``, d out/d self = n * self**(n-1), so
-        ``self.grad += n * self**(n-1) * out.grad``.
+            a ──[ **n ]──▶ out        ∂out/∂a = n · a^(n−1)
+
+        * n = 2 → 2a ;  n = −1 → −1/a²  (that is how ``a / b`` gets its rule).
+        * The exponent is a plain number: it receives no gradient.
         """
         assert isinstance(other, (int, float)), "exponent must be a scalar constant"
         out = Tensor(
             data=self.data ** other,
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op=f"**{other}",
             requires_grad=self.requires_grad,
         )
@@ -642,15 +593,29 @@ class Tensor:
         return out
 
     def __matmul__(self, other: "Tensor") -> "Tensor":
-        """Batched matrix multiplication (``@``).
+        """``A @ B``: the matrix product, also on batches of matrices.
 
-        Backward: for ``out = A @ B``, dA = out.grad @ Bᵀ and dB = Aᵀ @ out.grad
-        (transposing the last two axes; ``_unbroadcast`` folds any batch dims).
+                 k             n               n
+               ┌───┐        ┌─────┐         ┌─────┐
+             m │ A │  @   k │  B  │  =    m │  C  │      C_ij = Σ_k A_ik B_kj
+               └───┘        └─────┘         └─────┘
+
+        Backward: only one product of each pair has the right shape.
+
+            ∂L/∂A  =  ∂L/∂C @ Bᵀ        (m×n) @ (n×k)  →  (m×k)   ✓ shape of A
+            ∂L/∂B  =  Aᵀ @ ∂L/∂C        (k×m) @ (m×n)  →  (k×n)   ✓ shape of B
+
+        * No need to memorise them: write the shapes, the product falls out.
+        * ``np.swapaxes(…, -1, -2)`` is the transpose of the last two axes,
+          so a batch ``(b, m, k)`` works the same way.
+        * A batch axis that was broadcast is summed back by ``_unbroadcast``.
+        * Each backward product costs as much as the forward one: it is
+          added to the FLOP counter here.
         """
         other = self._as_tensor(other)
         out = Tensor(
             data=self.data @ other.data,
-            _children=(self, other),   # recorded as out._prev -> wires out into the graph
+            _children=(self, other),
             _op="@",
             requires_grad=self.requires_grad or other.requires_grad,
         )
@@ -668,14 +633,22 @@ class Tensor:
         out._set_backward(_backward)
         return out
 
-    # ------------------------------------------------------------------ #
-    # Unary / activation ops
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Unary ops and activations                                          #
+    #                                                                     #
+    #     x ──[ f ]──▶ y          x.grad += f'(x) · y.grad                #
+    #                                                                     #
+    #  Trick used below: when f' can be written with y = f(x),            #
+    #  reuse y (already computed) instead of recomputing f.               #
+    # ══════════════════════════════════════════════════════════════════ #
     def exp(self) -> "Tensor":
-        """Elementwise natural exponential."""
+        """``eˣ``, elementwise.
+
+            y = eˣ        y' = eˣ = y        ← the derivative IS the output
+        """
         out = Tensor(
             data=np.exp(self.data),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="exp",
             requires_grad=self.requires_grad,
         )
@@ -688,10 +661,13 @@ class Tensor:
         return out
 
     def log(self) -> "Tensor":
-        """Elementwise natural logarithm."""
+        """``ln x``, elementwise.
+
+            y = ln x      y' = 1/x        ← steep near 0: tiny x, huge gradient
+        """
         out = Tensor(
             data=np.log(self.data),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="log",
             requires_grad=self.requires_grad,
         )
@@ -704,10 +680,13 @@ class Tensor:
         return out
 
     def sqrt(self) -> "Tensor":
-        """Elementwise square root."""
+        """``√x``, elementwise.
+
+            y = √x        y' = 1/(2√x) = 0.5 / y
+        """
         out = Tensor(
             data=np.sqrt(self.data),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="sqrt",
             requires_grad=self.requires_grad,
         )
@@ -720,10 +699,23 @@ class Tensor:
         return out
 
     def tanh(self) -> "Tensor":
-        """Elementwise hyperbolic tangent."""
+        """``tanh x``, elementwise.
+
+              y                               y'
+            1 ┤        ╭────────            1 ┤    ╭╮
+              │       ╱                       │   ╱  ╲
+            0 ┼──────╳──────── x              │  ╱    ╲
+              │     ╱                         │ ╱      ╲
+           −1 ┤────╯                        0 ┼──────────── x
+
+            y' = 1 − y²
+
+        * Near 0: slope 1, the gradient passes.
+        * Far out (|y| → 1): slope → 0, the gradient fades ("saturation").
+        """
         out = Tensor(
             data=np.tanh(self.data),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="tanh",
             requires_grad=self.requires_grad,
         )
@@ -736,10 +728,20 @@ class Tensor:
         return out
 
     def relu(self) -> "Tensor":
-        """Elementwise rectified linear unit."""
+        """``max(0, x)``, elementwise.
+
+              y                               y'
+              │      ╱                      1 ┤      ───────
+              │     ╱                         │
+              │    ╱                          │
+            0 ┼───╯────── x                 0 ┼─────╯        x
+
+        * x > 0: the gradient passes unchanged.
+        * x ≤ 0: the gradient is blocked (×0).
+        """
         out = Tensor(
             data=np.maximum(0.0, self.data),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="relu",
             requires_grad=self.requires_grad,
         )
@@ -752,37 +754,67 @@ class Tensor:
         return out
 
     def gelu(self) -> "Tensor":
-        """Gaussian Error Linear Unit (tanh approximation, as used by BERT)."""
+        """GELU [6], in the tanh approximation BERT uses.
+
+            gelu(x) = ½ x (1 + tanh(u)),     u = √(2/π) · (x + 0.044715 x³)
+
+              y
+              │       ╱                ≈ relu, but smooth at 0:
+              │      ╱                 a small negative dip
+            0 ┼───╮_╱──── x            instead of a corner
+              │
+
+        Backward, product rule + chain rule:
+
+            gelu'(x) = ½ (1 + t)  +  ½ x (1 − t²) · u'(x)
+                       └────┬───┘    └─────────┬────────┘
+                       x's own factor   through tanh(u)
+
+            with  t = tanh(u)  and  u'(x) = √(2/π) · (1 + 3 · 0.044715 x²)
+
+        References
+        ----------
+        [6] D. Hendrycks and K. Gimpel, "Gaussian Error Linear Units (GELUs),"
+            arXiv:1606.08415, 2016.
+        """
         c = np.sqrt(2.0 / np.pi)
         x = self.data
         inner = c * (x + 0.044715 * x ** 3)
         t = np.tanh(inner)
         out = Tensor(
             data=0.5 * x * (1.0 + t),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="gelu",
             requires_grad=self.requires_grad,
         )
 
         def _backward() -> None:
             if self.requires_grad:
-                dinner = c * (1.0 + 3.0 * 0.044715 * x ** 2)
+                dinner = c * (1.0 + 3.0 * 0.044715 * x ** 2)               # u'(x)
                 dgelu = 0.5 * (1.0 + t) + 0.5 * x * (1.0 - t ** 2) * dinner
                 self.grad += dgelu * out.grad
 
         out._set_backward(_backward)
         return out
 
-    # ------------------------------------------------------------------ #
-    # Shape ops
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Shape ops: the numbers move, none changes                          #
+    #  ⇒ backward just moves the gradient back to where each number was   #
+    # ══════════════════════════════════════════════════════════════════ #
     def reshape(self, *shape: int) -> "Tensor":
-        """Return a view of the tensor with a new shape."""
+        """The same numbers, in a new shape.
+
+            (2, 3)                     (3, 2)
+            [a b c]   ──reshape──▶     [a b]
+            [d e f]                    [c d]
+                                       [e f]
+            backward: reshape the gradient back to (2, 3)
+        """
         if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
             shape = tuple(shape[0])
         out = Tensor(
             data=self.data.reshape(shape),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="reshape",
             requires_grad=self.requires_grad,
         )
@@ -795,14 +827,24 @@ class Tensor:
         return out
 
     def transpose(self, *axes: int) -> "Tensor":
-        """Permute the axes of the tensor."""
+        """Reorder the axes.
+
+            axes = (2, 0, 1):   input (A, B, C)  ──▶  output (C, A, B)
+                                     0  1  2
+
+            backward: undo it with the INVERSE permutation, argsort(axes)
+
+                argsort((2, 0, 1)) = (1, 2, 0):   (C, A, B) ──▶ (A, B, C)  ✓
+
+        * No axes given: reverse them all, as ``np.transpose``.
+        """
         if len(axes) == 1 and isinstance(axes[0], (tuple, list)):
             axes = tuple(axes[0])
         if len(axes) == 0:
             axes = tuple(reversed(range(self.data.ndim)))
         out = Tensor(
             data=self.data.transpose(axes),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="transpose",
             requires_grad=self.requires_grad,
         )
@@ -815,18 +857,20 @@ class Tensor:
         out._set_backward(_backward)
         return out
 
-    # ------------------------------------------------------------------ #
-    # Reductions (must broadcast the upstream grad back on the way down)
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Reductions: many numbers → one                                     #
+    #  ⇒ backward: one gradient → back to the many (_expand_reduced)      #
+    # ══════════════════════════════════════════════════════════════════ #
     def sum(self, axis: Axis = None, keepdims: bool = False) -> "Tensor":
-        """Sum over ``axis``.
+        """Sum over ``axis`` (all axes if ``None``).
 
-        Backward: d out/d self = 1 for every summed element, so ``out.grad`` is
-        broadcast back to ``self.shape`` via ``_expand_reduced``.
+            x1 ──┐
+            x2 ──┼──[ Σ ]──▶ out       ∂out/∂xi = 1   ⇒   every xi gets out.grad
+            x3 ──┘
         """
         out = Tensor(
             data=self.data.sum(axis=axis, keepdims=keepdims),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="sum",
             requires_grad=self.requires_grad,
         )
@@ -839,14 +883,20 @@ class Tensor:
         return out
 
     def mean(self, axis: Axis = None, keepdims: bool = False) -> "Tensor":
-        """Arithmetic mean over ``axis``."""
+        """Average over ``axis``.
+
+            out = (x1 + … + xn) / n        ∂out/∂xi = 1/n
+
+        * Like ``sum``, with each share divided by n, the number of entries
+          averaged into one output.
+        """
         out = Tensor(
             data=self.data.mean(axis=axis, keepdims=keepdims),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="mean",
             requires_grad=self.requires_grad,
         )
-        # Number of elements collapsed into each output entry.
+        # n: how many input entries were averaged into each output entry.
         n = self.data.size / out.data.size
 
         def _backward() -> None:
@@ -858,10 +908,16 @@ class Tensor:
         return out
 
     def var(self, axis: Axis = None, keepdims: bool = False) -> "Tensor":
-        """Variance over ``axis`` (used by LayerNorm). Uses population (ddof=0)."""
+        """Variance over ``axis``, population form (ddof = 0); LayerNorm uses it.
+
+            var = (1/n) Σ (xi − μ)²         ∂var/∂xi = (2/n) (xi − μ)
+
+        * The μ terms cancel in the derivative: Σ (xi − μ) = 0.
+        * Entries far from the mean pull hardest.
+        """
         out = Tensor(
             data=self.data.var(axis=axis, keepdims=keepdims),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="var",
             requires_grad=self.requires_grad,
         )
@@ -877,10 +933,18 @@ class Tensor:
         return out
 
     def max(self, axis: Axis = None, keepdims: bool = False) -> "Tensor":
-        """Maximum over ``axis`` (used for numerically stable softmax)."""
+        """Maximum over ``axis`` (softmax uses it to stay stable).
+
+            x = [ 1   5   3   5 ]      max = 5
+            mask[ 0   1   0   1 ] / 2   ← a tie: the gradient is shared
+            grad[ 0  g/2  0  g/2 ]
+
+        * Only the winner moved the output, so only the winner gets gradient.
+        * Ties split it evenly.
+        """
         out = Tensor(
             data=self.data.max(axis=axis, keepdims=keepdims),
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="max",
             requires_grad=self.requires_grad,
         )
@@ -889,64 +953,96 @@ class Tensor:
             if self.requires_grad:
                 md = self.data.max(axis=axis, keepdims=True)
                 mask = (self.data == md).astype(self.data.dtype)
-                # Split the gradient evenly across tied maxima.
-                mask /= mask.sum(axis=axis, keepdims=True)
+                mask /= mask.sum(axis=axis, keepdims=True)        # ties share
                 g = _expand_reduced(out.grad, axis, keepdims, self.shape)
                 self.grad += mask * g
 
         out._set_backward(_backward)
         return out
 
-    # ------------------------------------------------------------------ #
-    # Composite ops
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Composite ops: one node for a whole formula                        #
+    # ══════════════════════════════════════════════════════════════════ #
     def softmax(self, axis: int = -1) -> "Tensor":
-        """Numerically stable softmax along ``axis``."""
+        """Scores → probabilities, along ``axis``.
+
+            s_i = e^(x_i) / Σ_j e^(x_j)
+
+            x = [ 2.0  1.0  0.1 ]  ──▶  s = [ 0.66  0.24  0.10 ]   sums to 1
+
+        Stable: subtract the max first, the result does not change
+        --------------------------------------------------------
+
+            e^(x_i − m) / Σ e^(x_j − m)  =  e^(x_i) / Σ e^(x_j)
+
+        * Without it, e^1000 overflows to inf; with it, the largest term is e^0 = 1.
+
+        Backward, in one line
+        ---------------------
+
+            x.grad += s ⊙ (g − ⟨g, s⟩)          g = out.grad, ⟨g, s⟩ = Σ_j g_j s_j
+
+        * Every s_i depends on every x_j (they share the denominator).
+        * Raising one score lowers all the others: hence the ``− ⟨g, s⟩``.
+        """
         shifted = self.data - self.data.max(axis=axis, keepdims=True)
         e = np.exp(shifted)
         sm = e / e.sum(axis=axis, keepdims=True)
         out = Tensor(
             data=sm,
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="softmax",
             requires_grad=self.requires_grad,
         )
 
         def _backward() -> None:
             if self.requires_grad:
-                dot = (out.grad * sm).sum(axis=axis, keepdims=True)
+                dot = (out.grad * sm).sum(axis=axis, keepdims=True)      # ⟨g, s⟩
                 self.grad += sm * (out.grad - dot)
 
         out._set_backward(_backward)
         return out
 
-    # ------------------------------------------------------------------ #
-    # Autograd
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Autograd: the backward pass                                        #
+    # ══════════════════════════════════════════════════════════════════ #
     def backward(self, retain_graph: bool = False) -> None:
-        """Run reverse-mode autodiff from this (scalar) tensor.
+        """Reverse-mode autodiff from this (scalar) tensor.
 
-        Builds the topological order of the graph, seeds ``self.grad`` with
-        ones, then invokes each node's ``_backward`` in reverse order.
+        1. Sort the graph: every node AFTER the nodes it was made from
+        ----------------------------------------------------------------
 
-        Freeing the graph
+                 w ──┐
+                     ├──[ @ ]── z ──[ sum ]── out
+                 x ──┘
+
+            build(out), depth first:   topo = [ w, x, z, out ]
+
+        2. Seed and sweep backwards
+        ---------------------------
+
+            out.grad = 1
+            reversed(topo):   out ──▶ z ──▶ x ──▶ w
+                              each _backward runs once, after every node
+                              that uses it has added its share to its .grad
+
+        3. Free the graph
         -----------------
-        Every op's ``_backward`` closure refers to the node it belongs to
-        (``out._backward`` uses ``out.grad``), so each node sits in a reference
-        cycle, ``out -> out._backward -> out``. Python's reference counting
-        cannot free a cycle; only the cyclic garbage collector can, and it runs
-        when *objects* pile up, not when *bytes* do. A graph holds few objects
-        but huge arrays — a CNN step keeps hundreds of MB of im2col columns
-        alive — so without help, memory climbs by gigabytes over a training run.
 
-        So, like PyTorch, once the gradients are computed each node's
-        ``_backward`` is replaced by a no-op. That breaks every cycle, and the
-        whole graph is freed as soon as the last variable pointing at it (say,
-        ``loss``) is reassigned. ``_prev`` and ``_op`` are kept, so the graph
-        can still be drawn; it just cannot be differentiated a second time.
-        Pass ``retain_graph=True`` to keep it differentiable — only needed to
-        run ``backward`` twice on one graph. (The second call accumulates into
-        every ``.grad``, intermediate nodes included, so zero them first.)
+            out ──▶ out._backward ──▶ out        each node: a reference cycle
+             └──────────────────────┘
+
+        * Reference counting cannot free a cycle; only the cyclic garbage
+          collector can, and it runs when *objects* pile up, not *bytes*.
+        * A graph has few objects but huge arrays: a CNN step keeps hundreds
+          of MB of im2col columns alive ⇒ gigabytes over a training run.
+        * So, like PyTorch, each ``_backward`` becomes a no-op once used:
+          every cycle breaks, and the graph is freed when ``loss`` is reassigned.
+        * ``_prev`` and ``_op`` stay: the graph can still be DRAWN, not
+          differentiated again.
+        * ``retain_graph=True`` keeps it differentiable, only to call
+          ``backward`` twice. The second call adds into every ``.grad``
+          (intermediate nodes too): zero them first.
         """
         topo: list = []
         visited: set = set()
@@ -956,49 +1052,69 @@ class Tensor:
                 visited.add(v)
                 for child in v._prev:
                     build(child)
-                topo.append(v)
+                topo.append(v)          # appended only after all its parents
 
         build(self)
 
-        self.grad = np.ones_like(self.data)
+        self.grad = np.ones_like(self.data)      # ∂out/∂out = 1
         for v in reversed(topo):
             v._backward()
 
         if not retain_graph:
             for v in topo:
                 v._backward = _no_backward       # break out -> _backward -> out
-        # ``build`` is a recursive closure, so it refers to itself and keeps
-        # ``topo`` and ``visited`` — every node — inside a cycle of its own.
-        # Emptying them releases the nodes now instead of at the next GC pass.
+        # ``build`` is a recursive closure: it refers to itself, and so keeps
+        # ``topo`` and ``visited`` (every node) in a cycle of its own.
+        # Emptying them releases the nodes now, not at the next GC pass.
         topo.clear()
         visited.clear()
 
     def zero_grad(self) -> None:
-        """Reset this tensor's gradient to zeros."""
+        """Reset this tensor's gradient to zeros (before the next backward)."""
         self.grad = np.zeros_like(self.data)
 
-    # ------------------------------------------------------------------ #
-    # Broadcasting helper
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Broadcasting, undone                                               #
+    # ══════════════════════════════════════════════════════════════════ #
     @staticmethod
     def _unbroadcast(grad: np.ndarray, shape: Tuple[int, ...]) -> np.ndarray:
-        """Sum ``grad`` so that it matches ``shape``.
+        """Sum ``grad`` back down to ``shape``: the reverse of NumPy broadcasting.
 
-        Reverses NumPy broadcasting: any axis that was expanded during the
-        forward pass is summed out in the backward pass.
+            forward: b (3,) is copied             backward: the copies' gradients
+            onto every row of X (4, 3)            are summed back into one
+
+              X + b                                 grad (4, 3)
+            ┌──────────┐   ┌──────────┐            ┌──────────┐
+            │ x x x    │ + │ b0 b1 b2 │ ← copy     │ g g g    │ ──Σ rows──▶ (3,)
+            │ x x x    │   │ b0 b1 b2 │ ← copy     │ g g g    │
+            │ …        │   │ …        │            │ …        │
+            └──────────┘   └──────────┘            └──────────┘
+
+        * One copy used 4 times ⇒ its gradient is the sum of the 4 (the
+          "many paths" rule of ``Tensor``, again).
+        * Two cases, in order:
+
+              extra leading axes       (3,) used as (4, 3)  →  sum axis 0, drop it
+              size-1 axes stretched    (1, 3) used as (4, 3) →  sum axis 0, keep it
         """
-        # Collapse the leading axes that broadcasting prepended.
+        # Case 1: axes that broadcasting prepended.
         while grad.ndim > len(shape):
             grad = grad.sum(axis=0)
-        # Collapse axes that were size-1 in the original but expanded.
+        # Case 2: axes that were 1 and got stretched.
         for i, dim in enumerate(shape):
             if dim == 1 and grad.shape[i] != 1:
                 grad = grad.sum(axis=i, keepdims=True)
         return grad
 
-    # ------------------------------------------------------------------ #
-    # Reflected / derived operators
-    # ------------------------------------------------------------------ #
+    # ══════════════════════════════════════════════════════════════════ #
+    #  Derived operators: no new backward rule                            #
+    #                                                                     #
+    #     −a     =  a · (−1)               a − b  =  a + (−b)             #
+    #     a / b  =  a · b^(−1)             2 + a, 2 · a: the reflected    #
+    #                                      forms, for a number on the left#
+    #                                                                     #
+    #  Built from +, * and **, they get their gradients for free.         #
+    # ══════════════════════════════════════════════════════════════════ #
     def __neg__(self) -> "Tensor":
         return self * -1.0
 
@@ -1021,18 +1137,28 @@ class Tensor:
         return (self ** -1.0) * other
 
     def __getitem__(self, idx) -> "Tensor":
-        """Indexing / slicing (used for embedding lookups)."""
+        """Indexing and slicing; an embedding lookup is ``E[token_ids]``.
+
+            E (vocab × d)        E[[2, 0, 2]]          backward
+            row 0  ──────────▶   row 2                 row 2 gets g0 + g2
+            row 1                row 0                 row 0 gets g1
+            row 2  ──┬───────▶   row 2  (again)        row 1 gets nothing
+                     └────────▶
+
+        * A row picked twice must receive BOTH gradients.
+        * ``grad[idx] += g`` would keep only one of them (NumPy writes each
+          repeated index once); ``np.add.at`` adds every one.
+        """
         out = Tensor(
             data=self.data[idx],
-            _children=(self,),   # recorded as out._prev -> wires out into the graph
+            _children=(self,),
             _op="getitem",
             requires_grad=self.requires_grad,
         )
 
         def _backward() -> None:
             if self.requires_grad:
-                # ``add.at`` accumulates correctly when ``idx`` repeats rows.
-                np.add.at(self.grad, idx, out.grad)
+                np.add.at(self.grad, idx, out.grad)     # repeated rows add up
 
         out._set_backward(_backward)
         return out
@@ -1044,73 +1170,79 @@ class Tensor:
         )
 
 
-# ---------------------------------------------------------------------- #
-# Tensor constructors
-# ---------------------------------------------------------------------- #
+# ═══════════════════════════════════════════════════════════════════════════ #
+#  Constructors: leaves of the graph (no parents)                             #
+#  dtype: given, or default_dtype                                             #
+# ═══════════════════════════════════════════════════════════════════════════ #
 def zeros(*shape: int, requires_grad: bool = True, dtype: Optional[np.dtype] = None) -> Tensor:
-    """Create a tensor of zeros (``dtype`` defaults to ``default_dtype``)."""
+    """A tensor of zeros."""
     return Tensor(np.zeros(shape, dtype=dtype or default_dtype), requires_grad=requires_grad)
 
 
 def ones(*shape: int, requires_grad: bool = True, dtype: Optional[np.dtype] = None) -> Tensor:
-    """Create a tensor of ones (``dtype`` defaults to ``default_dtype``)."""
+    """A tensor of ones."""
     return Tensor(np.ones(shape, dtype=dtype or default_dtype), requires_grad=requires_grad)
 
 
 def randn(*shape: int, requires_grad: bool = True, dtype: Optional[np.dtype] = None) -> Tensor:
-    """Create a tensor of standard-normal samples (``dtype`` defaults to ``default_dtype``)."""
+    """Samples of the standard normal N(0, 1), from the generator ``set_seed`` seeds."""
     return Tensor(np.random.randn(*shape).astype(dtype or default_dtype), requires_grad=requires_grad)
 
 
-# ---------------------------------------------------------------------- #
-# Joining ops
-# ---------------------------------------------------------------------- #
+# ═══════════════════════════════════════════════════════════════════════════ #
+#  Joining                                                                    #
+# ═══════════════════════════════════════════════════════════════════════════ #
 def cat(tensors: Iterable["Tensor"], axis: int = 0) -> Tensor:
-    """Concatenate tensors along ``axis`` into a single node.
+    """Concatenate tensors along ``axis``, as one node of the graph.
 
-    The forward value is just ``np.concatenate``; the interesting part is the
-    backward rule. Concatenation does not mix or scale any element — it only
-    *places* each input's values into a contiguous slice of the output. So for
-    ``out = cat([A, B], axis=0)`` the upstream gradient ``out.grad`` is simply
-    **cut back into the same slices** and handed to each input unchanged:
+    Forward places, backward cuts
+    -----------------------------
 
-        A ── row block 0 ──┐
-                           ├──> out      grad(A) = out.grad[rows of A]
-        B ── row block 1 ──┘             grad(B) = out.grad[rows of B]
+        A ── rows 0…a−1 ──┐                     out.grad
+                          ├──▶ out             ┌──────────┐ ─▶ A.grad
+        B ── rows a…  ────┘                    ├──────────┤
+                                               └──────────┘ ─▶ B.grad
 
-    There is no local derivative to multiply by (it is the identity on each
-    slice), which is why this is used for the "bias trick": prepending a constant
-    row ``x_0 = 1`` to an input lets the gradient w.r.t. the real features flow
-    straight back through the corresponding slice, while the constant row (a
-    ``requires_grad=False`` tensor) is ignored.
+    * Nothing is mixed or scaled: each input lands in its own slice.
+    * So the gradient is cut back into the same slices, unchanged (the
+      local derivative is the identity on each slice).
+
+    Where it is used: the bias trick
+    --------------------------------
+
+            ┌ 1  ┐  ← x₀ = 1, a constant (requires_grad=False): no gradient
+        x̃ = │ x₁ │
+            └ x₂ ┘  ← the real features: their slice flows straight back
+
+        z = w₀·1 + w₁x₁ + w₂x₂ = wᵀx̃       the bias is just one more weight
 
     Parameters
     ----------
     tensors : iterable of Tensor
-        The tensors to join. All must share the same shape except along ``axis``.
+        The tensors to join; same shape except along ``axis``.
     axis : int
-        The axis along which to concatenate.
+        The axis to join along.
 
     Returns
     -------
     Tensor
-        The concatenated tensor, wired so each input receives its own slice of
-        the upstream gradient.
+        The joined tensor; each input receives its own slice of the gradient.
     """
     tensors = [Tensor._as_tensor(t) for t in tensors]
     out = Tensor(
         data=np.concatenate([t.data for t in tensors], axis=axis),
-        _children=tuple(tensors),   # every input recorded as out._prev -> graph edges
+        _children=tuple(tensors),   # every input is a parent: one edge each
         _op="cat",
         requires_grad=any(t.requires_grad for t in tensors),
     )
 
-    # Sizes along the concat axis -> the split points in the output gradient.
+    # Sizes along the axis → where to cut the output gradient.
+    #   sizes = [2, 3]  →  split_points = [2]  →  rows 0:2 | rows 2:5
     sizes = [t.shape[axis] for t in tensors]
     split_points = np.cumsum(sizes)[:-1]
 
     def _backward() -> None:
-        # Slice out.grad back into the per-input blocks and route each one home.
+        # Cut out.grad into the per-input blocks and send each one home.
         grads = np.split(out.grad, split_points, axis=axis)
         for t, g in zip(tensors, grads):
             if t.requires_grad:

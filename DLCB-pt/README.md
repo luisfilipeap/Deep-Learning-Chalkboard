@@ -42,35 +42,57 @@ Escolha um tópico e vá aonde quiser: **⚙️ Engine** abre as linhas da `dlcb
 terminal, **✍️ Praticar** um notebook que treina um modelo real com dados reais. Célula vazia
 quer dizer que ainda não há nada daquele tipo para o tópico.
 
+Linhas em cinza, com o selo *em breve*, são tópicos que ainda estão por vir.
+
 ### 🧱 Fundamentos
 
 | Tópico | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
 |---|---|---|---|
-| **Um neurônio e seu grafo**<br><sub>`y = tanh(wᵀ · x)`, operação por operação, enquanto o grafo computacional cresce</sub> | [`Tensor`](../dlcb/engine.py#L319)<br>[`Tensor.tanh`](../dlcb/engine.py#L722) | [`01_neuron`](#01_neuron) |  |
-| **Backpropagation**<br><sub>A regra da cadeia, passo a passo, da loss de volta até os pesos</sub> | [`Tensor.backward`](../dlcb/engine.py#L926) | [`03_neuron_loss`](#03_neuron_loss) |  |
-| **Gradientes que se somam**<br><sub>`y = x · x`: um tensor alcançado por dois caminhos, por isso seu gradiente é `3 + 3`</sub> | [`Tensor.__mul__`](../dlcb/engine.py#L600)<br>[`Tensor.__add__`](../dlcb/engine.py#L571) | [`02_square`](#02_square) |  |
-| **Camadas totalmente conectadas**<br><sub>Um produto de matrizes com o bias incorporado aos pesos; duas camadas empilhadas com uma ReLU</sub> | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L644)<br>[`Tensor.relu`](../dlcb/engine.py#L738) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercicios/q01_binary_classification.ipynb) |
-| **Loss e custo**<br><sub>Cada exemplo tem uma loss; o custo `J` é a média delas no batch</sub> | [`Tensor.mean`](../dlcb/engine.py#L841) | [`05_train_regression`](#05_train_regression) |  |
+| **Um neurônio e seu grafo**<br><sub>`y = tanh(wᵀ · x)`, operação por operação, enquanto o grafo computacional cresce</sub> | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
+| **Backpropagation**<br><sub>A regra da cadeia, passo a passo, da loss de volta até os pesos</sub> | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
+| **Gradientes que se somam**<br><sub>`y = x · x`: um tensor alcançado por dois caminhos, por isso seu gradiente é `3 + 3`</sub> | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
+| **Camadas totalmente conectadas**<br><sub>Um produto de matrizes com o bias incorporado aos pesos; duas camadas empilhadas com uma ReLU</sub> | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercicios/q01_binary_classification.ipynb) |
+| **Loss e custo**<br><sub>Cada exemplo tem uma loss; o custo `J` é a média delas no batch</sub> | [`Tensor.mean`](../dlcb/engine.py#L885) | [`05_train_regression`](#05_train_regression) |  |
 | **Descida do gradiente**<br><sub>`W ← W − lr · ∂J/∂W`, três passos de uma regressão: `J` cai a cada vez</sub> | [`SGD.step`](../dlcb/optim.py#L111) | [`05_train_regression`](#05_train_regression) |  |
 | **Adam**<br><sub>Descida do gradiente com médias móveis do gradiente e do seu quadrado</sub> | [`Adam.step`](../dlcb/optim.py#L212) |  | [q01 · Adult](exercicios/q01_binary_classification.ipynb)<br>[q02 · Flatland](exercicios/q02_learn_embedding.ipynb) |
 | **Regressão**<br><sub>Prever um número: um modelo linear, erro quadrático e três passos de descida do gradiente</sub> |  | [`05_train_regression`](#05_train_regression) |  |
 | **Classificação**<br><sub>O softmax transforma scores em probabilidades; a entropia cruzada as avalia. A binária é o caso de duas classes</sub> |  | [`06_train_classification`](#06_train_classification) | [q01 · Adult](exercicios/q01_binary_classification.ipynb) |
 | **Atenção**<br><sub>Os scores de uma query viram pesos, e os pesos um vetor de contexto</sub> | [`scaled_dot_product_attention`](../dlcb/attention.py#L57)<br>[`MultiHeadAttention`](../dlcb/attention.py#L235) | [`07_attention`](#07_attention) | [q03 · miniBERT](exercicios/q03_bert_training.ipynb) |
+| $\color{gray}\textsf{Inicialização de pesos}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Xavier e He: escolher a escala inicial para o sinal não sumir nem explodir de camada em camada</sub> |  |  |  |
+| $\color{gray}\textsf{Regularização}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Dropout e weight decay: impedir que a rede decore os dados de treino</sub> |  |  |  |
+| $\color{gray}\textsf{Normalização}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>BatchNorm e LayerNorm: centrar e escalar as ativações, com média e variância</sub> |  |  |  |
+| $\color{gray}\textsf{Redes recorrentes}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Um estado oculto levado de passo em passo: os mesmos pesos leem uma sequência inteira</sub> |  |  |  |
+| $\color{gray}\textsf{Unidades de recorrência}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>LSTM e GRU: portões que decidem o que guardar e o que esquecer, para a memória durar</sub> |  |  |  |
+| $\color{gray}\textsf{Backpropagation Through Time}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>A recorrência desdobrada num grafo longo; o gradiente volta por cada passo — e some ou explode</sub> |  |  |  |
 
 ### 💬 Linguagem
 
 | Tópico | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
 |---|---|---|---|
+| $\color{gray}\textsf{Tokenização}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Do texto aos ids: caracteres, palavras e subpalavras (BPE, WordPiece)</sub> |  |  |  |
 | **Embeddings de palavras**<br><sub>word2vec aprendido com o texto de *Flatland*: uma tabela com um vetor por palavra</sub> | [`nn.Embedding`](../dlcb/nn.py#L202) |  | [q02 · Flatland](exercicios/q02_learn_embedding.ipynb) |
-| **Transformer e BERT**<br><sub>Um miniBERT pré-treinado completando palavras mascaradas</sub> | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](exercicios/q03_bert_training.ipynb) |
+| $\color{gray}\textsf{Codificação posicional}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>A atenção não vê a ordem das palavras: senos e cossenos somados aos embeddings a devolvem</sub> |  |  |  |
+| **BERT**<br><sub>Um miniBERT pré-treinado completando palavras mascaradas</sub> | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](exercicios/q03_bert_training.ipynb) |
 
 ### 👁️ Visão
 
 | Tópico | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
 |---|---|---|---|
-| **Convolução e pooling**<br><sub>Uma rede convolucional que reconhece dígitos escritos à mão (MNIST)</sub> | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](exercicios/q04_image_classification.ipynb) |
+| **Convolução e pooling**<br><sub>Um filtro pequeno desliza pela imagem e responde onde encontra seu padrão; o pooling guarda a resposta mais forte</sub> | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](exercicios/q04_image_classification.ipynb) |
+| **Classificação de imagens**<br><sub>Uma rede convolucional que reconhece dígitos escritos à mão (MNIST): dos pixels a uma de dez classes</sub> |  |  | [q04 · MNIST](exercicios/q04_image_classification.ipynb) |
 | **Detecção de objetos**<br><sub>Um detector no estilo YOLO que encontra e rotula dígitos espalhados numa imagem</sub> |  |  | [q05 · YOLO](exercicios/q05_object_detection.ipynb) |
 | **Segmentação**<br><sub>Uma U-Net que separa a tinta do papel em documentos históricos</sub> | [`ConvTranspose2d`](../dlcb/conv.py#L368) |  | [q06 · U-Net](exercicios/q06_image_segmentation.ipynb) |
+| $\color{gray}\textsf{Vision Transformer (ViT)}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Uma imagem cortada em patches e lida como uma sequência de tokens por um Transformer</sub> |  |  |  |
+
+### 🚀 Avançados
+
+| Tópico | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
+|---|---|---|---|
+| $\color{gray}\textsf{Autoencoders}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Comprimir num código pequeno e reconstruir: o gargalo aprende o que importa</sub> |  |  |  |
+| $\color{gray}\textsf{VAE}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Um código que é uma distribuição: amostrá-lo gera dados novos</sub> |  |  |  |
+| $\color{gray}\textsf{GANs}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Um gerador e um discriminador em jogo: um falsifica, o outro aponta a falsificação</sub> |  |  |  |
+| $\color{gray}\textsf{DDPM}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Difusão: aprender a tirar o ruído passo a passo e gerar partindo do ruído puro</sub> |  |  |  |
+| $\color{gray}\textsf{GPT}$ <img src="https://img.shields.io/badge/em%20breve-lightgrey" alt="em breve"><br><sub>Um Transformer só de decoder que prevê o próximo token: atenção causal e geração de texto</sub> |  |  |  |
 
 ### 📄 Papers recentes
 
@@ -92,7 +114,7 @@ Cada ideia é montada com as peças da engine acima num script curto para o 🐞
 
 | Tópico | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
 |---|---|---|---|
-| **Contando FLOPs**<br><sub>O contador de todas as operações aritméticas que a engine executa; toda resposta de pesquisa o reporta</sub> | [`reset_flops`](../dlcb/engine.py#L81)<br>[`flop_count`](../dlcb/engine.py#L87)<br>[`benchmark`](../learn/benchmark.py) |  | [pesquisa 01](pesquisa/01_research_questions.ipynb)<br>[pesquisa 02](pesquisa/02_research_questions.ipynb) |
+| **Contando FLOPs**<br><sub>O contador de todas as operações aritméticas que a engine executa; toda resposta de pesquisa o reporta</sub> | [`reset_flops`](../dlcb/engine.py#L115)<br>[`flop_count`](../dlcb/engine.py#L121)<br>[`benchmark`](../learn/benchmark.py) |  | [pesquisa 01](pesquisa/01_research_questions.ipynb)<br>[pesquisa 02](pesquisa/02_research_questions.ipynb) |
 
 ## 🐞 Comandos do debugger
 
