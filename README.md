@@ -21,11 +21,6 @@ move together — the engine's real numbers at every step.*<br>
 
 <table>
   <tr>
-    <th>🇧🇷 Português</th>
-    <th>🇪🇸 Español</th>
-    <th>🌐 English</th>
-  </tr>
-  <tr>
     <td><img src="docs/NeuronInnerProductPT.gif" alt="Chalkboard Short, in Portuguese: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
     <td><img src="docs/NeuronInnerProductES.gif" alt="Chalkboard Short, in Spanish: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
     <td><img src="docs/NeuronInnerProductEN.gif" alt="Chalkboard Short, in English: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
