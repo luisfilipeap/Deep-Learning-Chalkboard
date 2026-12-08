@@ -9,6 +9,21 @@
 ![dlcb engine: NumPy only](https://img.shields.io/badge/dlcb%20engine-NumPy%20only-informational)
 ![Languages](https://img.shields.io/badge/languages-PT%20%C2%B7%20ES%20%C2%B7%20EN-green)
 
+### 💡 Insights on Chalkboard
+
+<table>
+  <tr>
+    <td><a href="https://www.youtube.com/shorts/JefXT-gckg0"><img src="docs/NeuronInnerProductPT.gif" alt="Insight on Chalkboard, in Portuguese: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></a></td>
+    <td><a href="https://www.youtube.com/shorts/D36F8wEorbA"><img src="docs/NeuronInnerProductES.gif" alt="Insight on Chalkboard, in Spanish: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></a></td>
+    <td><a href="https://www.youtube.com/shorts/EUZf-s6URPU"><img src="docs/NeuronInnerProductEN.gif" alt="Insight on Chalkboard, in English: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></a></td>
+  </tr>
+</table>
+
+*Short vertical videos, one algebraic or geometric insight each, drawn on the same chalkboard.
+Here: **the artificial neuron is just a vector** — its output measures how well the input
+aligns with the weights. Made with Manim; the GIFs are quick previews: click one to watch
+the video in that language.*
+
 ### 🐞 The math debugger
 
 <img src="docs/debugger_03_neuron_loss_en.gif" alt="The DL ChalkBoard math debugger stepping through 03_neuron_loss: the forward pass builds the graph, then the backward pass writes the chain rule on the chalkboard from the loss back to the weights." width="900">
@@ -16,20 +31,6 @@
 *A terminal debugger for the autograd engine: code, computational graph and chalkboard
 move together — the engine's real numbers at every step.*<br>
 `python -m learn.debugger --lang en` — pick one of the book's examples, or open your own script.
-
-### 🎬 Chalkboard Shorts
-
-<table>
-  <tr>
-    <td><img src="docs/NeuronInnerProductPT.gif" alt="Chalkboard Short, in Portuguese: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
-    <td><img src="docs/NeuronInnerProductES.gif" alt="Chalkboard Short, in Spanish: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
-    <td><img src="docs/NeuronInnerProductEN.gif" alt="Chalkboard Short, in English: the artificial neuron is just a vector. The neuron diagram becomes the weight vector w and the input x̃ with x0 = 1 for the bias; z = wᵀx̃ and ŷ = tanh(z); then x̃ turns around w and the output follows cos θ." width="260"></td>
-  </tr>
-</table>
-
-*Short vertical videos, one algebraic or geometric insight each, drawn on the same chalkboard.
-Here: **the artificial neuron is just a vector** — its output measures how well the input
-aligns with the weights. Made with Manim; the GIFs are quick previews of each video.*
 
 ### ⚙️ Engine inspection
 

@@ -37,7 +37,8 @@ para el depurador, los notebooks y las pruebas.
 
 ## 🗺️ Temas
 
-Elige un tema y ve adonde quieras: **⚙️ Motor** abre las líneas de `dlcb` que lo calculan,
+Elige un tema y ve adonde quieras: **💡 Insight** abre un short en YouTube con una idea
+algebraica o geométrica del tema, **⚙️ Motor** las líneas de `dlcb` que lo calculan,
 **🐞 Depurador** un script corto para recorrer paso a paso en el depurador matemático de la
 terminal, **✍️ Practicar** un notebook que entrena un modelo real con datos reales. Una celda
 vacía significa que todavía no hay nada de ese tipo para el tema.
@@ -46,53 +47,53 @@ Las filas en gris, con la etiqueta *próximamente*, son temas que todavía está
 
 ### 🧱 Fundamentos
 
-| Tema | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
-|---|---|---|---|
-| **Una neurona y su grafo**<br><sub>`y = tanh(wᵀ · x)`, operación por operación, mientras crece el grafo computacional</sub> | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
-| **Backpropagation**<br><sub>La regla de la cadena, paso a paso, desde la pérdida hasta los pesos</sub> | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
-| **Gradientes que se suman**<br><sub>`y = x · x`: un tensor alcanzado por dos caminos, por eso su gradiente es `3 + 3`</sub> | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
-| **Capas totalmente conectadas**<br><sub>Un producto de matrices con el sesgo incorporado a los pesos; dos capas apiladas con una ReLU</sub> | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](ejercicios/q01_binary_classification.ipynb) |
-| **Pérdida y costo**<br><sub>Cada ejemplo tiene una pérdida; el costo `J` es su promedio en el lote</sub> | [`Tensor.mean`](../dlcb/engine.py#L885) | [`05_train_regression`](#05_train_regression) |  |
-| **Descenso de gradiente**<br><sub>`W ← W − lr · ∂J/∂W`, tres pasos de una regresión: `J` baja cada vez</sub> | [`SGD.step`](../dlcb/optim.py#L111) | [`05_train_regression`](#05_train_regression) |  |
-| **Adam**<br><sub>Descenso de gradiente con promedios móviles del gradiente y de su cuadrado</sub> | [`Adam.step`](../dlcb/optim.py#L212) |  | [q01 · Adult](ejercicios/q01_binary_classification.ipynb)<br>[q02 · Flatland](ejercicios/q02_learn_embedding.ipynb) |
-| **Regresión**<br><sub>Predecir un número: un modelo lineal, error cuadrático y tres pasos de descenso de gradiente</sub> |  | [`05_train_regression`](#05_train_regression) |  |
-| **Clasificación**<br><sub>El softmax convierte puntajes en probabilidades; la entropía cruzada los evalúa. La binaria es el caso de dos clases</sub> |  | [`06_train_classification`](#06_train_classification) | [q01 · Adult](ejercicios/q01_binary_classification.ipynb) |
-| **Atención**<br><sub>Los puntajes de una consulta se vuelven pesos, y los pesos un vector de contexto</sub> | [`scaled_dot_product_attention`](../dlcb/attention.py#L57)<br>[`MultiHeadAttention`](../dlcb/attention.py#L235) | [`07_attention`](#07_attention) | [q03 · miniBERT](ejercicios/q03_bert_training.ipynb) |
-| $\color{gray}\textsf{Inicialización de pesos}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Xavier y He: elegir la escala inicial para que la señal no se desvanezca ni explote de capa en capa</sub> |  |  |  |
-| $\color{gray}\textsf{Regularización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Dropout y weight decay: impedir que la red memorice los datos de entrenamiento</sub> |  |  |  |
-| $\color{gray}\textsf{Normalización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>BatchNorm y LayerNorm: centrar y escalar las activaciones, con media y varianza</sub> |  |  |  |
-| $\color{gray}\textsf{Redes recurrentes}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un estado oculto llevado de paso en paso: los mismos pesos leen una secuencia entera</sub> |  |  |  |
-| $\color{gray}\textsf{Unidades de recurrencia}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>LSTM y GRU: compuertas que deciden qué guardar y qué olvidar, para que la memoria dure</sub> |  |  |  |
-| $\color{gray}\textsf{Backpropagation Through Time}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>La recurrencia desplegada en un grafo largo; el gradiente vuelve por cada paso — y se desvanece o explota</sub> |  |  |  |
+| Tema | 💡 Insight | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
+|---|---|---|---|---|
+| **Una neurona y su grafo**<br><sub>`y = tanh(wᵀ · x)`, operación por operación, mientras crece el grafo computacional</sub> | [<img src="../docs/NeuronInnerProductES.gif" width="140" alt="Insight: la neurona es solo un vector">](https://www.youtube.com/shorts/D36F8wEorbA) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
+| **Backpropagation**<br><sub>La regla de la cadena, paso a paso, desde la pérdida hasta los pesos</sub> |  | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
+| **Gradientes que se suman**<br><sub>`y = x · x`: un tensor alcanzado por dos caminos, por eso su gradiente es `3 + 3`</sub> |  | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
+| **Capas totalmente conectadas**<br><sub>Un producto de matrices con el sesgo incorporado a los pesos; dos capas apiladas con una ReLU</sub> |  | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](ejercicios/q01_binary_classification.ipynb) |
+| **Pérdida y costo**<br><sub>Cada ejemplo tiene una pérdida; el costo `J` es su promedio en el lote</sub> |  | [`Tensor.mean`](../dlcb/engine.py#L885) | [`05_train_regression`](#05_train_regression) |  |
+| **Descenso de gradiente**<br><sub>`W ← W − lr · ∂J/∂W`, tres pasos de una regresión: `J` baja cada vez</sub> |  | [`SGD.step`](../dlcb/optim.py#L111) | [`05_train_regression`](#05_train_regression) |  |
+| **Adam**<br><sub>Descenso de gradiente con promedios móviles del gradiente y de su cuadrado</sub> |  | [`Adam.step`](../dlcb/optim.py#L212) |  | [q01 · Adult](ejercicios/q01_binary_classification.ipynb)<br>[q02 · Flatland](ejercicios/q02_learn_embedding.ipynb) |
+| **Regresión**<br><sub>Predecir un número: un modelo lineal, error cuadrático y tres pasos de descenso de gradiente</sub> |  |  | [`05_train_regression`](#05_train_regression) |  |
+| **Clasificación**<br><sub>El softmax convierte puntajes en probabilidades; la entropía cruzada los evalúa. La binaria es el caso de dos clases</sub> |  |  | [`06_train_classification`](#06_train_classification) | [q01 · Adult](ejercicios/q01_binary_classification.ipynb) |
+| **Atención**<br><sub>Los puntajes de una consulta se vuelven pesos, y los pesos un vector de contexto</sub> |  | [`scaled_dot_product_attention`](../dlcb/attention.py#L57)<br>[`MultiHeadAttention`](../dlcb/attention.py#L235) | [`07_attention`](#07_attention) | [q03 · miniBERT](ejercicios/q03_bert_training.ipynb) |
+| $\color{gray}\textsf{Inicialización de pesos}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Xavier y He: elegir la escala inicial para que la señal no se desvanezca ni explote de capa en capa</sub> |  |  |  |  |
+| $\color{gray}\textsf{Regularización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Dropout y weight decay: impedir que la red memorice los datos de entrenamiento</sub> |  |  |  |  |
+| $\color{gray}\textsf{Normalización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>BatchNorm y LayerNorm: centrar y escalar las activaciones, con media y varianza</sub> |  |  |  |  |
+| $\color{gray}\textsf{Redes recurrentes}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un estado oculto llevado de paso en paso: los mismos pesos leen una secuencia entera</sub> |  |  |  |  |
+| $\color{gray}\textsf{Unidades de recurrencia}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>LSTM y GRU: compuertas que deciden qué guardar y qué olvidar, para que la memoria dure</sub> |  |  |  |  |
+| $\color{gray}\textsf{Backpropagation Through Time}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>La recurrencia desplegada en un grafo largo; el gradiente vuelve por cada paso — y se desvanece o explota</sub> |  |  |  |  |
 
 ### 💬 Lenguaje
 
-| Tema | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
-|---|---|---|---|
-| $\color{gray}\textsf{Tokenización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Del texto a los ids: caracteres, palabras y subpalabras (BPE, WordPiece)</sub> |  |  |  |
-| **Embeddings de palabras**<br><sub>word2vec aprendido con el texto de *Flatland*: una tabla con un vector por palabra</sub> | [`nn.Embedding`](../dlcb/nn.py#L202) |  | [q02 · Flatland](ejercicios/q02_learn_embedding.ipynb) |
-| $\color{gray}\textsf{Codificación posicional}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>La atención no ve el orden de las palabras: senos y cosenos sumados a los embeddings lo devuelven</sub> |  |  |  |
-| **BERT**<br><sub>Un miniBERT preentrenado completando palabras enmascaradas</sub> | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](ejercicios/q03_bert_training.ipynb) |
+| Tema | 💡 Insight | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
+|---|---|---|---|---|
+| $\color{gray}\textsf{Tokenización}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Del texto a los ids: caracteres, palabras y subpalabras (BPE, WordPiece)</sub> |  |  |  |  |
+| **Embeddings de palabras**<br><sub>word2vec aprendido con el texto de *Flatland*: una tabla con un vector por palabra</sub> |  | [`nn.Embedding`](../dlcb/nn.py#L202) |  | [q02 · Flatland](ejercicios/q02_learn_embedding.ipynb) |
+| $\color{gray}\textsf{Codificación posicional}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>La atención no ve el orden de las palabras: senos y cosenos sumados a los embeddings lo devuelven</sub> |  |  |  |  |
+| **BERT**<br><sub>Un miniBERT preentrenado completando palabras enmascaradas</sub> |  | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](ejercicios/q03_bert_training.ipynb) |
 
 ### 👁️ Visión
 
-| Tema | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
-|---|---|---|---|
-| **Convolución y pooling**<br><sub>Un filtro pequeño se desliza por la imagen y responde donde encuentra su patrón; el pooling guarda la respuesta más fuerte</sub> | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](ejercicios/q04_image_classification.ipynb) |
-| **Clasificación de imágenes**<br><sub>Una red convolucional que reconoce dígitos escritos a mano (MNIST): de los píxeles a una de diez clases</sub> |  |  | [q04 · MNIST](ejercicios/q04_image_classification.ipynb) |
-| **Detección de objetos**<br><sub>Un detector al estilo YOLO que encuentra y etiqueta dígitos dispersos en una imagen</sub> |  |  | [q05 · YOLO](ejercicios/q05_object_detection.ipynb) |
-| **Segmentación**<br><sub>Una U-Net que separa la tinta del papel en documentos históricos</sub> | [`ConvTranspose2d`](../dlcb/conv.py#L368) |  | [q06 · U-Net](ejercicios/q06_image_segmentation.ipynb) |
-| $\color{gray}\textsf{Vision Transformer (ViT)}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Una imagen cortada en parches y leída como una secuencia de tokens por un Transformer</sub> |  |  |  |
+| Tema | 💡 Insight | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
+|---|---|---|---|---|
+| **Convolución y pooling**<br><sub>Un filtro pequeño se desliza por la imagen y responde donde encuentra su patrón; el pooling guarda la respuesta más fuerte</sub> |  | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](ejercicios/q04_image_classification.ipynb) |
+| **Clasificación de imágenes**<br><sub>Una red convolucional que reconoce dígitos escritos a mano (MNIST): de los píxeles a una de diez clases</sub> |  |  |  | [q04 · MNIST](ejercicios/q04_image_classification.ipynb) |
+| **Detección de objetos**<br><sub>Un detector al estilo YOLO que encuentra y etiqueta dígitos dispersos en una imagen</sub> |  |  |  | [q05 · YOLO](ejercicios/q05_object_detection.ipynb) |
+| **Segmentación**<br><sub>Una U-Net que separa la tinta del papel en documentos históricos</sub> |  | [`ConvTranspose2d`](../dlcb/conv.py#L368) |  | [q06 · U-Net](ejercicios/q06_image_segmentation.ipynb) |
+| $\color{gray}\textsf{Vision Transformer (ViT)}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Una imagen cortada en parches y leída como una secuencia de tokens por un Transformer</sub> |  |  |  |  |
 
 ### 🚀 Avanzados
 
-| Tema | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
-|---|---|---|---|
-| $\color{gray}\textsf{Autoencoders}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Comprimir en un código pequeño y reconstruir: el cuello de botella aprende lo que importa</sub> |  |  |  |
-| $\color{gray}\textsf{VAE}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un código que es una distribución: muestrearlo genera datos nuevos</sub> |  |  |  |
-| $\color{gray}\textsf{GANs}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un generador y un discriminador en juego: uno falsifica, el otro detecta la falsificación</sub> |  |  |  |
-| $\color{gray}\textsf{DDPM}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Difusión: aprender a quitar el ruido paso a paso y generar partiendo del ruido puro</sub> |  |  |  |
-| $\color{gray}\textsf{GPT}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un Transformer solo de decoder que predice el siguiente token: atención causal y generación de texto</sub> |  |  |  |
+| Tema | 💡 Insight | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
+|---|---|---|---|---|
+| $\color{gray}\textsf{Autoencoders}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Comprimir en un código pequeño y reconstruir: el cuello de botella aprende lo que importa</sub> |  |  |  |  |
+| $\color{gray}\textsf{VAE}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un código que es una distribución: muestrearlo genera datos nuevos</sub> |  |  |  |  |
+| $\color{gray}\textsf{GANs}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un generador y un discriminador en juego: uno falsifica, el otro detecta la falsificación</sub> |  |  |  |  |
+| $\color{gray}\textsf{DDPM}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Difusión: aprender a quitar el ruido paso a paso y generar partiendo del ruido puro</sub> |  |  |  |  |
+| $\color{gray}\textsf{GPT}$ <img src="https://img.shields.io/badge/pr%C3%B3ximamente-lightgrey" alt="próximamente"><br><sub>Un Transformer solo de decoder que predice el siguiente token: atención causal y generación de texto</sub> |  |  |  |  |
 
 ### 📄 Papers recientes
 
@@ -112,9 +113,9 @@ Cada idea se arma con las piezas del motor de arriba en un script corto para el 
 
 ### 🧮 Medir el costo
 
-| Tema | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
-|---|---|---|---|
-| **Contar FLOPs**<br><sub>El contador de todas las operaciones aritméticas que ejecuta el motor; toda respuesta de investigación lo reporta</sub> | [`reset_flops`](../dlcb/engine.py#L115)<br>[`flop_count`](../dlcb/engine.py#L121)<br>[`benchmark`](../learn/benchmark.py) |  | [investigación 01](investigacion/01_research_questions.ipynb)<br>[investigación 02](investigacion/02_research_questions.ipynb) |
+| Tema | 💡 Insight | ⚙️ Motor | 🐞 Depurador | ✍️ Practicar |
+|---|---|---|---|---|
+| **Contar FLOPs**<br><sub>El contador de todas las operaciones aritméticas que ejecuta el motor; toda respuesta de investigación lo reporta</sub> |  | [`reset_flops`](../dlcb/engine.py#L115)<br>[`flop_count`](../dlcb/engine.py#L121)<br>[`benchmark`](../learn/benchmark.py) |  | [investigación 01](investigacion/01_research_questions.ipynb)<br>[investigación 02](investigacion/02_research_questions.ipynb) |
 
 ## 🐞 Comandos del depurador
 
