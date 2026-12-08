@@ -36,7 +36,8 @@ debugger, the notebooks and the tests.
 
 ## 🗺️ Topics
 
-Pick a topic and go where you like: **⚙️ Engine** opens the lines of `dlcb` that compute it,
+Pick a topic and go where you like: **💡 Insight** opens a YouTube short with one algebraic
+or geometric idea about the topic, **⚙️ Engine** the lines of `dlcb` that compute it,
 **🐞 Debugger** a short script to step through in the terminal math debugger, **✍️ Practice** a
 notebook that trains a real model on real data. Empty cells mean there is nothing of that
 kind for the topic yet.
@@ -45,53 +46,53 @@ Rows in grey, tagged *coming soon*, are topics still to come.
 
 ### 🧱 Foundations
 
-| Topic | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
-|---|---|---|---|
-| **A neuron and its graph**<br><sub>`y = tanh(wᵀ · x)`, op by op, as the computational graph grows</sub> | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
-| **Backpropagation**<br><sub>The chain rule, step by step, from the loss back to the weights</sub> | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
-| **Gradients that add up**<br><sub>`y = x · x`: one tensor reached along two paths, so its gradient is `3 + 3`</sub> | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
-| **Fully connected layers**<br><sub>A matrix product with the bias folded into the weights; two layers stacked with a ReLU</sub> | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercises/q01_binary_classification.ipynb) |
-| **Loss and cost**<br><sub>Each example has a loss; the cost `J` is their mean over the batch</sub> | [`Tensor.mean`](../dlcb/engine.py#L885) | [`05_train_regression`](#05_train_regression) |  |
-| **Gradient descent**<br><sub>`W ← W − lr · ∂J/∂W`, three steps of a regression: `J` falls each time</sub> | [`SGD.step`](../dlcb/optim.py#L111) | [`05_train_regression`](#05_train_regression) |  |
-| **Adam**<br><sub>Gradient descent with running averages of the gradient and of its square</sub> | [`Adam.step`](../dlcb/optim.py#L212) |  | [q01 · Adult](exercises/q01_binary_classification.ipynb)<br>[q02 · Flatland](exercises/q02_learn_embedding.ipynb) |
-| **Regression**<br><sub>Predict a number: a linear model, squared error and three steps of gradient descent</sub> |  | [`05_train_regression`](#05_train_regression) |  |
-| **Classification**<br><sub>Softmax turns scores into probabilities; cross-entropy scores them. Binary is the two-class case</sub> |  | [`06_train_classification`](#06_train_classification) | [q01 · Adult](exercises/q01_binary_classification.ipynb) |
-| **Attention**<br><sub>A query's scores become weights, and the weights a context vector</sub> | [`scaled_dot_product_attention`](../dlcb/attention.py#L57)<br>[`MultiHeadAttention`](../dlcb/attention.py#L235) | [`07_attention`](#07_attention) | [q03 · miniBERT](exercises/q03_bert_training.ipynb) |
-| $\color{gray}\textsf{Weight initialisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Xavier and He: pick the starting scale so the signal neither fades nor explodes from layer to layer</sub> |  |  |  |
-| $\color{gray}\textsf{Regularisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Dropout and weight decay: keep the network from memorising the training data</sub> |  |  |  |
-| $\color{gray}\textsf{Normalisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>BatchNorm and LayerNorm: centre and scale the activations, with a mean and a variance</sub> |  |  |  |
-| $\color{gray}\textsf{Recurrent networks}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A hidden state carried from step to step: the same weights read a whole sequence</sub> |  |  |  |
-| $\color{gray}\textsf{Recurrent units}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>LSTM and GRU: gates that decide what to keep and what to forget, so memory lasts</sub> |  |  |  |
-| $\color{gray}\textsf{Backpropagation Through Time}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>The recurrence unrolled into one long graph; the gradient goes back through every step — and vanishes or explodes</sub> |  |  |  |
+| Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
+|---|---|---|---|---|
+| **A neuron and its graph**<br><sub>`y = tanh(wᵀ · x)`, op by op, as the computational graph grows</sub> | [<img src="../docs/NeuronInnerProductEN.gif" width="240" alt="Insight: the neuron is just a vector">](https://www.youtube.com/shorts/EUZf-s6URPU) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
+| **Backpropagation**<br><sub>The chain rule, step by step, from the loss back to the weights</sub> |  | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
+| **Gradients that add up**<br><sub>`y = x · x`: one tensor reached along two paths, so its gradient is `3 + 3`</sub> |  | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
+| **Fully connected layers**<br><sub>A matrix product with the bias folded into the weights; two layers stacked with a ReLU</sub> |  | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercises/q01_binary_classification.ipynb) |
+| **Loss and cost**<br><sub>Each example has a loss; the cost `J` is their mean over the batch</sub> |  | [`Tensor.mean`](../dlcb/engine.py#L885) | [`05_train_regression`](#05_train_regression) |  |
+| **Gradient descent**<br><sub>`W ← W − lr · ∂J/∂W`, three steps of a regression: `J` falls each time</sub> |  | [`SGD.step`](../dlcb/optim.py#L111) | [`05_train_regression`](#05_train_regression) |  |
+| **Adam**<br><sub>Gradient descent with running averages of the gradient and of its square</sub> |  | [`Adam.step`](../dlcb/optim.py#L212) |  | [q01 · Adult](exercises/q01_binary_classification.ipynb)<br>[q02 · Flatland](exercises/q02_learn_embedding.ipynb) |
+| **Regression**<br><sub>Predict a number: a linear model, squared error and three steps of gradient descent</sub> |  |  | [`05_train_regression`](#05_train_regression) |  |
+| **Classification**<br><sub>Softmax turns scores into probabilities; cross-entropy scores them. Binary is the two-class case</sub> |  |  | [`06_train_classification`](#06_train_classification) | [q01 · Adult](exercises/q01_binary_classification.ipynb) |
+| **Attention**<br><sub>A query's scores become weights, and the weights a context vector</sub> |  | [`scaled_dot_product_attention`](../dlcb/attention.py#L57)<br>[`MultiHeadAttention`](../dlcb/attention.py#L235) | [`07_attention`](#07_attention) | [q03 · miniBERT](exercises/q03_bert_training.ipynb) |
+| $\color{gray}\textsf{Weight initialisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Xavier and He: pick the starting scale so the signal neither fades nor explodes from layer to layer</sub> |  |  |  |  |
+| $\color{gray}\textsf{Regularisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Dropout and weight decay: keep the network from memorising the training data</sub> |  |  |  |  |
+| $\color{gray}\textsf{Normalisation}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>BatchNorm and LayerNorm: centre and scale the activations, with a mean and a variance</sub> |  |  |  |  |
+| $\color{gray}\textsf{Recurrent networks}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A hidden state carried from step to step: the same weights read a whole sequence</sub> |  |  |  |  |
+| $\color{gray}\textsf{Recurrent units}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>LSTM and GRU: gates that decide what to keep and what to forget, so memory lasts</sub> |  |  |  |  |
+| $\color{gray}\textsf{Backpropagation Through Time}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>The recurrence unrolled into one long graph; the gradient goes back through every step — and vanishes or explodes</sub> |  |  |  |  |
 
 ### 💬 Language
 
-| Topic | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
-|---|---|---|---|
-| $\color{gray}\textsf{Tokenization}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>From text to ids: characters, words and subwords (BPE, WordPiece)</sub> |  |  |  |
-| **Word embeddings**<br><sub>word2vec learned from the text of *Flatland*: a table with one vector per word</sub> | [`nn.Embedding`](../dlcb/nn.py#L202) |  | [q02 · Flatland](exercises/q02_learn_embedding.ipynb) |
-| $\color{gray}\textsf{Positional encoding}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Attention does not see word order: sines and cosines added to the embeddings give it back</sub> |  |  |  |
-| **BERT**<br><sub>A miniBERT pre-trained by filling in masked words</sub> | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](exercises/q03_bert_training.ipynb) |
+| Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
+|---|---|---|---|---|
+| $\color{gray}\textsf{Tokenization}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>From text to ids: characters, words and subwords (BPE, WordPiece)</sub> |  |  |  |  |
+| **Word embeddings**<br><sub>word2vec learned from the text of *Flatland*: a table with one vector per word</sub> |  | [`nn.Embedding`](../dlcb/nn.py#L202) |  | [q02 · Flatland](exercises/q02_learn_embedding.ipynb) |
+| $\color{gray}\textsf{Positional encoding}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Attention does not see word order: sines and cosines added to the embeddings give it back</sub> |  |  |  |  |
+| **BERT**<br><sub>A miniBERT pre-trained by filling in masked words</sub> |  | [`TransformerEncoder`](../dlcb/transformer.py#L117)<br>[`BERTForMaskedLM`](../dlcb/transformer.py#L380) |  | [q03 · miniBERT](exercises/q03_bert_training.ipynb) |
 
 ### 👁️ Vision
 
-| Topic | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
-|---|---|---|---|
-| **Convolution and pooling**<br><sub>A small filter slides over the image and responds where it finds its pattern; pooling keeps the strongest response</sub> | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](exercises/q04_image_classification.ipynb) |
-| **Image classification**<br><sub>A convolutional network that recognises handwritten digits (MNIST): from pixels to one of ten classes</sub> |  |  | [q04 · MNIST](exercises/q04_image_classification.ipynb) |
-| **Object detection**<br><sub>A YOLO-style detector that finds and labels digits scattered on a canvas</sub> |  |  | [q05 · YOLO](exercises/q05_object_detection.ipynb) |
-| **Segmentation**<br><sub>A U-Net that separates ink from paper in historical documents</sub> | [`ConvTranspose2d`](../dlcb/conv.py#L368) |  | [q06 · U-Net](exercises/q06_image_segmentation.ipynb) |
-| $\color{gray}\textsf{Vision Transformer (ViT)}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>An image cut into patches and read as a sequence of tokens by a Transformer</sub> |  |  |  |
+| Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
+|---|---|---|---|---|
+| **Convolution and pooling**<br><sub>A small filter slides over the image and responds where it finds its pattern; pooling keeps the strongest response</sub> |  | [`Conv2d`](../dlcb/conv.py#L290)<br>[`MaxPool2d`](../dlcb/conv.py#L451) |  | [q04 · MNIST](exercises/q04_image_classification.ipynb) |
+| **Image classification**<br><sub>A convolutional network that recognises handwritten digits (MNIST): from pixels to one of ten classes</sub> |  |  |  | [q04 · MNIST](exercises/q04_image_classification.ipynb) |
+| **Object detection**<br><sub>A YOLO-style detector that finds and labels digits scattered on a canvas</sub> |  |  |  | [q05 · YOLO](exercises/q05_object_detection.ipynb) |
+| **Segmentation**<br><sub>A U-Net that separates ink from paper in historical documents</sub> |  | [`ConvTranspose2d`](../dlcb/conv.py#L368) |  | [q06 · U-Net](exercises/q06_image_segmentation.ipynb) |
+| $\color{gray}\textsf{Vision Transformer (ViT)}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>An image cut into patches and read as a sequence of tokens by a Transformer</sub> |  |  |  |  |
 
 ### 🚀 Advanced
 
-| Topic | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
-|---|---|---|---|
-| $\color{gray}\textsf{Autoencoders}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Compress into a small code and rebuild: the bottleneck learns what matters</sub> |  |  |  |
-| $\color{gray}\textsf{VAE}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A code that is a distribution: sampling it generates new data</sub> |  |  |  |
-| $\color{gray}\textsf{GANs}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A generator and a discriminator in a game: one forges, the other spots the forgery</sub> |  |  |  |
-| $\color{gray}\textsf{DDPM}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Diffusion: learn to remove noise step by step, and generate starting from pure noise</sub> |  |  |  |
-| $\color{gray}\textsf{GPT}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A decoder-only Transformer that predicts the next token: causal attention and text generation</sub> |  |  |  |
+| Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
+|---|---|---|---|---|
+| $\color{gray}\textsf{Autoencoders}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Compress into a small code and rebuild: the bottleneck learns what matters</sub> |  |  |  |  |
+| $\color{gray}\textsf{VAE}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A code that is a distribution: sampling it generates new data</sub> |  |  |  |  |
+| $\color{gray}\textsf{GANs}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A generator and a discriminator in a game: one forges, the other spots the forgery</sub> |  |  |  |  |
+| $\color{gray}\textsf{DDPM}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>Diffusion: learn to remove noise step by step, and generate starting from pure noise</sub> |  |  |  |  |
+| $\color{gray}\textsf{GPT}$ <img src="https://img.shields.io/badge/coming%20soon-lightgrey" alt="coming soon"><br><sub>A decoder-only Transformer that predicts the next token: causal attention and text generation</sub> |  |  |  |  |
 
 ### 📄 Recent papers
 
@@ -111,9 +112,9 @@ Each idea is assembled from the engine pieces above in a short script for the �
 
 ### 🧮 Measuring cost
 
-| Topic | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
-|---|---|---|---|
-| **Counting FLOPs**<br><sub>The counter of every arithmetic operation the engine executes; every research answer reports it</sub> | [`reset_flops`](../dlcb/engine.py#L115)<br>[`flop_count`](../dlcb/engine.py#L121)<br>[`benchmark`](../learn/benchmark.py) |  | [research 01](research/01_research_questions.ipynb)<br>[research 02](research/02_research_questions.ipynb) |
+| Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
+|---|---|---|---|---|
+| **Counting FLOPs**<br><sub>The counter of every arithmetic operation the engine executes; every research answer reports it</sub> |  | [`reset_flops`](../dlcb/engine.py#L115)<br>[`flop_count`](../dlcb/engine.py#L121)<br>[`benchmark`](../learn/benchmark.py) |  | [research 01](research/01_research_questions.ipynb)<br>[research 02](research/02_research_questions.ipynb) |
 
 ## 🐞 Debugger commands
 
