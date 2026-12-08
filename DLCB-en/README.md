@@ -48,7 +48,7 @@ Rows in grey, tagged *coming soon*, are topics still to come.
 
 | Topic | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Practice |
 |---|---|---|---|---|
-| **A neuron and its graph**<br><sub>`y = tanh(wᵀ · x)`, op by op, as the computational graph grows</sub> | [<img src="../docs/NeuronInnerProductEN.gif" width="180" alt="Insight: the neuron is just a vector">](https://www.youtube.com/shorts/EUZf-s6URPU) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
+| **A neuron and its graph**<br><sub>`y = tanh(wᵀ · x)`, op by op, as the computational graph grows</sub> | [<img src="../docs/NeuronInnerProductEN.gif" width="140" alt="Insight: the neuron is just a vector">](https://www.youtube.com/shorts/EUZf-s6URPU) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
 | **Backpropagation**<br><sub>The chain rule, step by step, from the loss back to the weights</sub> |  | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
 | **Gradients that add up**<br><sub>`y = x · x`: one tensor reached along two paths, so its gradient is `3 + 3`</sub> |  | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
 | **Fully connected layers**<br><sub>A matrix product with the bias folded into the weights; two layers stacked with a ReLU</sub> |  | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercises/q01_binary_classification.ipynb) |

@@ -49,7 +49,7 @@ Linhas em cinza, com o selo *em breve*, são tópicos que ainda estão por vir.
 
 | Tópico | 💡 Insight | ⚙️ Engine | 🐞 Debugger | ✍️ Praticar |
 |---|---|---|---|---|
-| **Um neurônio e seu grafo**<br><sub>`y = tanh(wᵀ · x)`, operação por operação, enquanto o grafo computacional cresce</sub> | [<img src="../docs/NeuronInnerProductPT.gif" width="180" alt="Insight: o neurônio é só um vetor">](https://www.youtube.com/shorts/JefXT-gckg0) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
+| **Um neurônio e seu grafo**<br><sub>`y = tanh(wᵀ · x)`, operação por operação, enquanto o grafo computacional cresce</sub> | [<img src="../docs/NeuronInnerProductPT.gif" width="140" alt="Insight: o neurônio é só um vetor">](https://www.youtube.com/shorts/JefXT-gckg0) | [`Tensor`](../dlcb/engine.py#L342)<br>[`Tensor.tanh`](../dlcb/engine.py#L701) | [`01_neuron`](#01_neuron) |  |
 | **Backpropagation**<br><sub>A regra da cadeia, passo a passo, da loss de volta até os pesos</sub> |  | [`Tensor.backward`](../dlcb/engine.py#L1009) | [`03_neuron_loss`](#03_neuron_loss) |  |
 | **Gradientes que se somam**<br><sub>`y = x · x`: um tensor alcançado por dois caminhos, por isso seu gradiente é `3 + 3`</sub> |  | [`Tensor.__mul__`](../dlcb/engine.py#L545)<br>[`Tensor.__add__`](../dlcb/engine.py#L515) | [`02_square`](#02_square) |  |
 | **Camadas totalmente conectadas**<br><sub>Um produto de matrizes com o bias incorporado aos pesos; duas camadas empilhadas com uma ReLU</sub> |  | [`nn.Linear`](../dlcb/nn.py#L133)<br>[`Tensor.__matmul__`](../dlcb/engine.py#L595)<br>[`Tensor.relu`](../dlcb/engine.py#L730) | [`04_two_layers`](#04_two_layers) | [q01 · Adult](exercicios/q01_binary_classification.ipynb) |
